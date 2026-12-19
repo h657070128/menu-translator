@@ -140,7 +140,9 @@ def note_price_text(item):
     return None
 
 
-def price_item(item, rates, evidence=None):
+def price_item(item, rates, evidence=None, foreign=False):
+    if foreign:
+        return item
     ordering = item.get("ordering") or {}
     combinations = []
     recovered = note_price_text(item)
@@ -173,5 +175,7 @@ def price_result(result, rates):
     if not result:
         return result
     evidence = result.get("evidence") or []
-    items = [price_item(item, rates, evidence) for item in result.get("items") or []]
+    codes = [e.get("code") for e in result.get("currency_evidence") or [] if isinstance(e, dict) and e.get("code")]
+    foreign = bool(codes) and "UZS" not in codes
+    items = [price_item(item, rates, evidence, foreign) for item in result.get("items") or []]
     return {**result, "items": items}
