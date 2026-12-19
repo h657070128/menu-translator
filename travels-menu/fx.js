@@ -50,6 +50,10 @@ function attachCny(item, rates) {
     ordering: {
       ...item.ordering,
       combinations: item.ordering.combinations.map((combo) => {
+        const raw = combo.original_price?.raw_text;
+        if (combo.original_price?.kind === "unknown" && combo.price_status !== "confirmed" && typeof raw === "string" && raw.includes(" · ")) {
+          return { ...combo, original_price: { ...combo.original_price, raw_text: withCnyNote(raw, rates) } };
+        }
         const quote = toCny(combo.original_price?.amount, combo.original_price?.printed_currency, rates);
         if (!quote || combo.price_status !== "confirmed" || combo.original_price?.kind !== "fixed") return combo;
         return { ...combo, original_price: { ...combo.original_price, cny_amount: quote.amount, cny_per_unit: quote.perCny, fx_as_of: quote.asOf } };

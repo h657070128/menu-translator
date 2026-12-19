@@ -84,7 +84,7 @@ async function recognize({ mode, preset, image, run = Provider.run, send, signal
       for (const issue of event.changes.issues) changed.add(issue.target.dish_id);
       projection = next;
       await send("menu.patch", { revision: next.revision, digest: next.digest, changes: {
-        ...event.changes, items: next.data.items.filter(item => changed.has(item.dish_id)).map(item => attachCny(enrichItem(item), rates))
+        ...event.changes, items: next.data.items.filter(item => changed.has(item.dish_id)).map(item => attachCny(enrichItem(item, next.data.evidence), rates))
       } });
     }
   };
@@ -114,13 +114,13 @@ function authorized(req, token) {
 function pricedRecord(record) {
   const items = record?.result?.items;
   if (!items) return record;
-  return { ...record, result: { ...record.result, items: items.map((item) => attachCny(enrichItem(item), record.fx)) } };
+  return { ...record, result: { ...record.result, items: items.map((item) => attachCny(enrichItem(item, record.result.evidence), record.fx)) } };
 }
 
 function visibleResult(data, rates) {
   const empty = { menu_title: null, currency_evidence: [], groups: [], items: [], evidence: [], issues: [] };
   const source = data ?? empty;
-  return { ...source, items: (source.items ?? []).map(item => attachCny(enrichItem(item), rates)) };
+  return { ...source, items: (source.items ?? []).map(item => attachCny(enrichItem(item, source.evidence), rates)) };
 }
 
 function createServer({ run = Provider.run, env = process.env, history = createHistory(env) } = {}) {

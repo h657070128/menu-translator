@@ -96,3 +96,24 @@ test("the webpage branch prices a fixed soʻm label and keeps ranges unpriced", 
     server.close();
   }
 });
+
+test("prices that exist only as evidence are recovered and converted to CNY", () => {
+  const { attachCny } = require("./fx");
+  const evidence = [
+    { evidence_id: "a", kind: "price", original: "29.000 so'm" },
+    { evidence_id: "b", kind: "price", original: "74.000 so'm" },
+    { evidence_id: "c", kind: "price", original: "96.000 so'm" },
+  ];
+  const rates = { perCny: { UZS: "1812.75708" }, asOf: "now" };
+  const priceless = (ids) => ({ ordering: { combinations: [{
+    price_status: "unknown", evidence_ids: ids, price_evidence_ids: ids,
+    original_price: { kind: "unknown", amount: null, printed_currency: null, raw_text: null, tax_basis: "unknown" },
+  }] } });
+  const single = attachCny(enrichItem(priceless(["a"]), evidence), rates).ordering.combinations[0];
+  assert.equal(single.price_status, "confirmed");
+  assert.equal(single.original_price.amount, "29000");
+  assert.equal(single.original_price.cny_amount, "16.00");
+  const sizes = attachCny(enrichItem(priceless(["b", "c"]), evidence), rates).ordering.combinations[0];
+  assert.equal(sizes.original_price.raw_text, "74.000 so'm（约 40.82 元） · 96.000 so'm（约 52.96 元）");
+  assert.equal(enrichItem(priceless(["a"])).ordering.combinations[0].price_status, "unknown");
+});
