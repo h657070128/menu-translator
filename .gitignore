@@ -7,5 +7,5 @@
 **/.next/
 **/__pycache__/
 **/*.pyc
-travels-menu/data/
+travels-menu/data/menus/
 backend/db.sqlite3
