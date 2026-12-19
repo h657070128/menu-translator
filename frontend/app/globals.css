@@ -224,6 +224,13 @@ button:disabled {
   margin: 8px 0;
 }
 
+.status.warn {
+  background: #fff4c2;
+  color: #7a5a00;
+  border: 1px solid #f0d060;
+  border-radius: 8px;
+  padding: 8px 12px;
+}
 .status.bad { color: var(--danger); font-weight: 600; }
 
 .spinner {

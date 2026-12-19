@@ -37,9 +37,14 @@ function cnyOf(amount, fx) {
   return (Math.round((Number(amount) / per) * 100) / 100).toFixed(2);
 }
 
+function foreignCurrencies(menu) {
+  const codes = (menu?.currency_evidence || []).map((entry) => entry.code).filter(Boolean);
+  return codes.length && !codes.includes("UZS") ? codes : [];
+}
+
 function pricedText(amount, fx) {
   const cny = cnyOf(amount, fx);
-  const original = `${amount} UZS`;
+  const original = `${amount} ${fx?.foreign || "UZS"}`;
   return cny ? `${original} · 约 ${cny} 元` : original;
 }
 
@@ -413,6 +418,8 @@ export default function App() {
   const totals = subtotals(described);
   const yuan = cnySubtotal(described);
   const pending = described.filter((line) => !line.payable);
+  const foreign = foreignCurrencies(menu);
+  const priceFx = foreign.length ? { foreign: foreign[0] } : menu?.fx;
   const failed = Boolean(error) || menu?.status === "failed";
   const reading = busy || menu?.status === "reading" || menu?.status === "waiting";
 
@@ -514,7 +521,10 @@ export default function App() {
       ) : null}
       {error ? <p className="status bad">{error === "识别失败" ? error : "识别失败 · " + error}</p> : null}
       {menu && !reading ? <p className={failed ? "status bad" : "status"}>{STATUS[menu.status] || menu.status}</p> : null}
-      {menu?.fx?.perCny?.UZS ? <p className="fx">汇率：1 元 ≈ {Number(menu.fx.perCny.UZS).toLocaleString("zh-CN")} 苏姆，更新于 {menu.fx.asOf}</p> : null}
+      {menu && !reading && foreign.length ? (
+        <p className="status warn">这看起来不是乌兹别克斯坦的菜单（币种：{foreign.join("、")}），仍会翻译，但不换算成人民币。</p>
+      ) : null}
+      {!foreign.length && menu?.fx?.perCny?.UZS ? <p className="fx">汇率：1 元 ≈ {Number(menu.fx.perCny.UZS).toLocaleString("zh-CN")} 苏姆，更新于 {menu.fx.asOf}</p> : null}
 
       <section className="dishes">
         {(menu?.items || []).map((dish) => (
@@ -534,7 +544,7 @@ export default function App() {
               {dish.explanation ? <p>{dish.explanation}</p> : null}
               {dishNotes(dish).map((note) => <p className="note" key={note}>{note}</p>)}
               <ul>
-                {dishPrices(dish, menu.fx).map((row) => (
+                {dishPrices(dish, priceFx).map((row) => (
                   <li key={row.key}>{row.label} · {row.text}</li>
                 ))}
               </ul>
