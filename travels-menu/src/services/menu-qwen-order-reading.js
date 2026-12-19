@@ -1,0 +1,11 @@
+"use strict";
+
+const prompt = [
+  "Read this menu for a traveller, following its printed layout and reading order. Return the menu title and visible currency when available. Within each group, list separately orderable dishes, including distinct listings with the same name. Sizes or preparations offered for one listing belong to that dish. Use headings, alignment and ordering context to tell them apart; a line break or a separate price alone does not make a new dish.",
+  "Copy names as printed in name and translate the name itself into Simplified Chinese in zh. Keep qualifiers that belong to the name. Keep neighbouring names and separately printed terms in their own place. For each recognisable dish, write intro: one useful Chinese sentence beyond the name. Use reliable culinary knowledge and distinguish typical features from claims about this restaurant. Preserve the original wording when the dish or cut is unfamiliar. Every dish has zh and intro; use null for either when you cannot give it reliably.",
+  "When the diner can choose between printed alternatives, record them in choices at the scope where they apply. A line beside a group heading can offer a choice for all its dishes, even without a label or a price difference. Record it once on the group. Use one list of {text,zh} alternatives per independent choice; for a printed choice heading, use {choice,alternatives}. Keep a compound alternative or printed surcharge together. Put other printed descriptions in note and note_zh where they occur. If the text does not establish a choice or its scope, keep it as a note.",
+  "Copy each full printed price expression once into price_text, with its units, currency, tax wording and conditions. Put a common price on its group and an individual price or exception on its dish. Put separately priced sizes under sizes with text, zh and price_text. Preserve row and column labels in price tables. Leave calculations to the program.",
+  "For a distant printed term, use footer and identify its printed reference in targets (mark, name, group or at). Omit optional facts that are absent or unreadable.",
+].join("\n\n");
+
+module.exports = {prompt, imageInstruction:"Read the whole menu in this image and return one JSON object."};

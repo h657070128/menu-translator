@@ -1,0 +1,1 @@
+Return JSON with title:{text,zh}, currency, and groups containing a dishes array.

@@ -1,0 +1,1 @@
+Read the whole image from top to bottom, including large pictured cards. Each pictured card with its own name and price grid is one dish, not an empty section. Return one JSON menu object.
