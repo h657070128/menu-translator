@@ -4,6 +4,7 @@ import os
 import subprocess
 import tempfile
 from pathlib import Path
+import logging
 
 from django.http import HttpResponse, JsonResponse, StreamingHttpResponse
 from PIL import Image
@@ -13,6 +14,8 @@ from rest_framework.parsers import FormParser, MultiPartParser
 from .fx import latest as latest_fx
 from .models import Recognition
 from .pricing import price_result
+
+logger = logging.getLogger(__name__)
 
 PRESETS = {
     "fast": {"flash": "qwen_flash_off"},
@@ -159,6 +162,12 @@ def recognize(request):
     key_name = "OPENAI_API_KEY" if PRESETS[mode][model] == "astra_high" else "QWEN_API_KEY"
     if not _provider_configured(recognizer, key_name):
         return JsonResponse({"error": "PROVIDER_NOT_CONFIGURED"}, status=503)
+    try:
+        Image.open(upload).verify()
+    except Exception:
+        return JsonResponse({"error": "INVALID_IMAGE"}, status=400)
+    finally:
+        upload.seek(0)
     suffix = Path(upload.name or "menu.jpg").suffix or ".jpg"
     work = tempfile.TemporaryDirectory()
     source = Path(work.name) / f"upload{suffix}"
@@ -185,7 +194,7 @@ def recognize(request):
                 command,
                 cwd=recognizer,
                 stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
             )
             assert process.stdout is not None
             while True:
@@ -194,6 +203,9 @@ def recognize(request):
                     break
                 yield chunk
             code = process.wait(timeout=180)
+            if code != 0:
+                err = process.stderr.read().decode("utf-8", "replace")[-2000:] if process.stderr else ""
+                logger.error("recognizer exited %s: %s", code, err.strip())
             if code == 0 and result_path.exists():
                 payload = json.loads(result_path.read_text())
                 result = payload.get("result") or {"items": []}
