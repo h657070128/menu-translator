@@ -64,15 +64,31 @@ function enrichPrice(price, status) {
   return { price, status };
 }
 
-function enrichItem(item) {
+// The model sometimes leaves a combination's price empty while the printed
+// price(s) are present as price evidence (e.g. a dish with several sizes, or a
+// price duplicated in a note). Recover them from that evidence.
+function fillFromEvidence(price, combo, evidence) {
+  if (!price || typeof price.raw_text === "string" || !Array.isArray(evidence)) return price;
+  const byId = new Map(evidence.map((entry) => [entry.evidence_id, entry]));
+  const texts = (combo.price_evidence_ids ?? combo.evidence_ids ?? [])
+    .map((id) => byId.get(id))
+    .filter((entry) => entry?.kind === "price" && typeof entry.original === "string")
+    .map((entry) => entry.original.trim());
+  if (!texts.length || !texts.every((text) => amountInText(text) !== null)) return price;
+  return { ...price, raw_text: texts.join(" · ") };
+}
+
+function enrichItem(item, evidence) {
   if (!item?.ordering?.combinations) return item;
   return {
     ...item,
     ordering: {
       ...item.ordering,
       combinations: item.ordering.combinations.map((combo) => {
-        const next = enrichPrice(combo.original_price, combo.price_status);
-        return { ...combo, original_price: next.price, price_status: next.status };
+        const filled = fillFromEvidence(combo.original_price, combo, evidence);
+        const next = enrichPrice(filled, combo.price_status);
+        const multi = typeof filled?.raw_text === "string" && filled.raw_text.includes(" · ") && next.price.kind === "unknown";
+        return { ...combo, original_price: multi ? { ...next.price, raw_text: filled.raw_text, printed_currency: "UZS" } : next.price, price_status: next.status };
       }),
     },
   };
