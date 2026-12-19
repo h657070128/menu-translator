@@ -1,12 +1,14 @@
 import base64
 import io
 import json
+import logging
 import os
 import urllib.request
 from pathlib import Path
 
 from PIL import Image
 
+logger = logging.getLogger(__name__)
 ENDPOINT = "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions"
 MODEL = "qwen3.8-flash"
 
@@ -39,7 +41,9 @@ def locate_dishes(image_bytes, dishes):
     names = [name for name in names if name]
     key = qwen_key()
     if not names or not key or not image_bytes:
+        logger.warning("locate skipped names=%s key=%s image=%s", len(names), bool(key), bool(image_bytes))
         return {}
+    logger.info("locate start dishes=%s", len(names))
     image_bytes = locate_image(image_bytes)
     prompt = (
         "Locate each dish on this menu photo. Return JSON only, no markdown.\n"
@@ -81,6 +85,7 @@ def locate_dishes(image_bytes, dishes):
         key_name = (dish.get("original_name") or dish.get("chinese_name") or "").strip().casefold()
         if key_name in found:
             boxes[dish["dish_id"]] = found[key_name]
+    logger.info("locate done boxes=%s", len(boxes))
     return boxes
 
 

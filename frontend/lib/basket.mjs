@@ -32,13 +32,13 @@ export function findCombination(dish, optionIds) {
   );
 }
 
-export function changeQty(lines, dish, combination, delta) {
-  if (!combination) return lines;
-  const key = `${dish.dish_id}:${combination.combination_id}`;
+export function changeQty(lines, dish, combination, delta, variant = null) {
+  if (!combination && !variant) return lines;
+  const key = variant ? `${dish.dish_id}:choice:${variant.id}` : `${dish.dish_id}:${combination.combination_id}`;
   const current = lines.find((line) => line.key === key);
-  if (delta > 0 && combination.available === false) return lines;
+  if (delta > 0 && combination?.available === false) return lines;
   if (!current && delta < 0) return lines;
-  if (!current) return [...lines, { key, dishId: dish.dish_id, combinationId: combination.combination_id, qty: 1 }];
+  if (!current) return [...lines, { key, dishId: dish.dish_id, combinationId: combination?.combination_id || null, variant, qty: 1 }];
   const qty = current.qty + delta;
   if (qty <= 0) return lines.filter((line) => line.key !== key);
   if (qty > 99) return lines;
@@ -50,10 +50,27 @@ export function describeLines(lines, items) {
   return lines.map((line) => {
     const dish = dishes.get(line.dishId);
     const combo = dish?.ordering.combinations.find((item) => item.combination_id === line.combinationId);
+    if (line.variant) {
+      return {
+        ...line,
+        name: dish?.chinese_name || dish?.original_name || "这道菜",
+        originalName: dish?.original_name || dish?.chinese_name || "taom",
+        label: line.variant.label || "",
+        originalLabel: line.variant.originalLabel || line.variant.label || "",
+        raw: line.variant.text || "",
+        available: true,
+        payable: Boolean(line.variant.amount),
+        amount: line.variant.amount || null,
+        currency: line.variant.amount ? "UZS" : null,
+        cny: line.variant.cny || null,
+      };
+    }
     return {
       ...line,
       name: dish?.chinese_name || dish?.original_name || "这道菜",
+      originalName: dish?.original_name || dish?.chinese_name || "taom",
       label: combo?.chinese_label || combo?.original_label || "",
+      originalLabel: combo?.original_label || combo?.chinese_label || "",
       raw: combo?.original_price?.raw_text || "",
       available: combo?.available !== false,
       payable: payable(combo),
@@ -62,6 +79,17 @@ export function describeLines(lines, items) {
       cny: combo?.original_price?.cny_amount || null,
     };
   });
+}
+
+export function uzbekSummary(described) {
+  const rows = described.map((line) => {
+    const label = line.originalLabel ? ` (${line.originalLabel})` : "";
+    const price = line.payable ? ` — ${mulDecimal(line.amount, line.qty)} so'm` : "";
+    return `${line.qty} × ${line.originalName}${label}${price}`;
+  });
+  const totals = subtotals(described);
+  const uzs = totals.find(([currency]) => currency === "UZS");
+  return ["Buyurtma:", ...rows, uzs ? `Jami: ${uzs[1]} so'm` : "Jami: narx aniqlanmagan"].join("\n");
 }
 
 export function cnySubtotal(described) {

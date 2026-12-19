@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { readMenu } from "../lib/readMenu.mjs";
-import { changeQty, cnySubtotal, describeLines, findCombination, subtotals } from "../lib/basket.mjs";
+import { changeQty, cnySubtotal, describeLines, findCombination, subtotals, uzbekSummary } from "../lib/basket.mjs";
 
 const MODES = [
   { id: "fast", label: "快速" },
@@ -11,6 +11,7 @@ const MODES = [
 const MODELS = {
   fast: [{ id: "flash", label: "Qwen Flash" }],
   detailed: [
+    { id: "flash", label: "Qwen Flash" },
     { id: "astra", label: "GPT-6 Astra" },
     { id: "qwen_max", label: "Qwen Max" },
   ],
@@ -97,6 +98,31 @@ function visibleNote(text) {
   }).join(" · ").trim();
 }
 
+function amountFromText(text) {
+  const match = priceMatch(text);
+  if (!match) return null;
+  const amount = match[1].replace(/[.\s\u00a0]/g, "");
+  return amount && Number(amount) >= 1000 ? amount : null;
+}
+
+function pricedChoices(dish, fx) {
+  if ((dish.ordering?.option_groups || []).length) return [];
+  const rows = dishPrices(dish, fx).filter((row) => amountFromText(row.text) || /\d/.test(row.text));
+  if (rows.length < 2) return [];
+  const original = priceParts(dish.display_note?.original);
+  return rows.map((row, index) => {
+    const amount = amountFromText(row.text);
+    return {
+      id: String(index),
+      label: row.label,
+      originalLabel: original[index]?.label || row.label,
+      amount,
+      cny: amount ? cnyOf(amount, fx) : null,
+      text: row.text,
+    };
+  });
+}
+
 function dishPrices(dish, fx) {
   const rows = dish.ordering.presentation.price_rows.length
     ? dish.ordering.presentation.price_rows
@@ -138,14 +164,19 @@ export default function App() {
   const [total, setTotal] = useState(0);
   const [openId, setOpenId] = useState(null);
   const [cropId, setCropId] = useState(null);
+  const [showCrops, setShowCrops] = useState(false);
   const [historyImage, setHistoryImage] = useState("");
   const [zoom, setZoom] = useState(null);
+  const [toast, setToast] = useState("");
+  const [basketOpen, setBasketOpen] = useState(false);
+  const [placeAsk, setPlaceAsk] = useState(null);
   const preview = useMemo(() => (file ? URL.createObjectURL(file) : ""), [file]);
   const abortRef = useRef(null);
   const basketCall = useRef(null);
   const fileInput = useRef(null);
   const shownImage = historyImage || preview;
   const inviteQuery = inviteCode ? "invite=" + encodeURIComponent(inviteCode) : "";
+  const cartCount = lines.reduce((sum, line) => sum + line.qty, 0);
 
   function api(path, options = {}) {
     const headers = { ...(options.headers || {}) };
@@ -172,11 +203,21 @@ export default function App() {
   }, []);
   useEffect(() => { if (unlocked && inviteCode) refreshHistory(); }, [unlocked, inviteCode]);
   useEffect(() => {
-    if (!zoom) return undefined;
-    const close = (event) => { if (event.key === "Escape") setZoom(null); };
+    if (!zoom && !basketOpen) return undefined;
+    const close = (event) => {
+      if (event.key !== "Escape") return;
+      setZoom(null);
+      setBasketOpen(false);
+    };
     window.addEventListener("keydown", close);
     return () => window.removeEventListener("keydown", close);
-  }, [zoom]);
+  }, [zoom, basketOpen]);
+  useEffect(() => {
+    if (!toast) return undefined;
+    const timer = setTimeout(() => setToast(""), 1800);
+    return () => clearTimeout(timer);
+  }, [toast]);
+  useEffect(() => { if (!cartCount) setBasketOpen(false); }, [cartCount]);
 
   async function refreshHistory(nextPage = 1) {
     const response = await api("/api/menu/history?page=" + nextPage);
@@ -222,13 +263,16 @@ export default function App() {
       if (!response.ok) return;
       const record = await response.json();
       setOpenId(id);
-      setCropId(id);
-      setMenu({ ...record.result, status: record.status, fx: record.fx, call_id: record.call_id });
+      setCropId(record.mode === "detailed" ? id : null);
+      setShowCrops(record.mode === "detailed");
+      setMenu({ ...record.result, status: record.status, fx: record.fx, call_id: record.call_id, mode: record.mode });
       setHistoryImage("/api/menu/history/" + id + "/image");
       setFile(null);
       if (fileInput.current) fileInput.current.value = "";
       setLines([]);
       setPicking(null);
+      setBasketOpen(false);
+      if (record.needs_place) askPlace(id);
     } finally {
       setOpening(false);
       setOpeningId(null);
@@ -242,6 +286,7 @@ export default function App() {
     abortRef.current?.abort();
     setOpenId(null);
     setCropId(null);
+    setShowCrops(false);
     setHistoryImage("");
     setMenu(null);
     setLines([]);
@@ -268,6 +313,7 @@ export default function App() {
     basketCall.current = null;
     setOpenId(null);
     setCropId(null);
+    setShowCrops(false);
     setHistoryImage("");
     setBusy(true);
     try {
@@ -287,7 +333,12 @@ export default function App() {
       });
       const data = await refreshHistory(1);
       const saved = (data?.records || []).find((record) => record.call_id && record.call_id === state?.call_id);
-      if (saved) setCropId(saved.id);
+      if (saved) {
+        setCropId(saved.mode === "detailed" ? saved.id : null);
+        setShowCrops(saved.mode === "detailed");
+        setOpenId(saved.id);
+        if (saved.needs_place) askPlace(saved.id);
+      }
     } catch (err) {
       if (err.name === "AbortError") return;
       setError(err.message === "INVITE_REQUIRED" ? "需要邀请码" : (err.message || "识别失败"));
@@ -304,6 +355,7 @@ export default function App() {
     if (openId === id) {
       setOpenId(null);
       setCropId(null);
+      setShowCrops(false);
       setMenu(null);
       setHistoryImage("");
       setLines([]);
@@ -315,15 +367,46 @@ export default function App() {
 
   function addDish(dish) {
     const groups = dish.ordering.option_groups;
-    if (mode === "detailed" && groups.length > 0) {
+    if (groups.length > 0) {
       setPicking({
         dish,
         selected: Object.fromEntries(groups.map((group) => [group.option_group_id, group.options[0]?.option_id])),
       });
       return;
     }
+    const choices = pricedChoices(dish, menu?.fx);
+    if (choices.length > 1) {
+      setPicking({ dish, choices, selectedChoice: choices[0].id });
+      return;
+    }
     const combo = dish.ordering.combinations.find((item) => item.combination_id === dish.ordering.presentation.default_combination_id);
     setLines((current) => changeQty(current, dish, combo, 1));
+    setToast("添加成功");
+  }
+
+  function askPlace(id) {
+    if (sessionStorage.getItem("menu_place_skip_" + id)) return;
+    setPlaceAsk(id);
+  }
+
+  async function usePlace() {
+    const id = placeAsk;
+    if (!id || !navigator.geolocation) {
+      setPlaceAsk(null);
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(async (position) => {
+      const response = await api("/api/menu/history/" + id + "/place", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ lat: position.coords.latitude, lng: position.coords.longitude }),
+      });
+      if (response.ok) refreshHistory(page);
+      setPlaceAsk(null);
+    }, () => {
+      sessionStorage.setItem("menu_place_skip_" + id, "1");
+      setPlaceAsk(null);
+    });
   }
 
   const described = describeLines(lines, menu?.items || []);
@@ -435,8 +518,8 @@ export default function App() {
 
       <section className="dishes">
         {(menu?.items || []).map((dish) => (
-          <article key={dish.dish_id}>
-            {cropId ? (
+          <article key={dish.dish_id} className={showCrops && cropId ? "" : "no-crop"}>
+            {showCrops && cropId ? (
               <button
                 type="button"
                 className="crop"
@@ -444,7 +527,7 @@ export default function App() {
               >
                 <img src={media("/api/menu/history/" + cropId + "/crop/" + dish.dish_id)} alt={(dish.chinese_name || dish.original_name) + " 在原图中的样子"} />
               </button>
-            ) : <div className="crop placeholder" aria-hidden="true" />}
+            ) : showCrops ? <div className="crop placeholder" aria-hidden="true" /> : null}
             <div className="dish-body">
               <h2>{dish.chinese_name || dish.original_name}</h2>
               {dish.chinese_name ? <p className="original">{dish.original_name}</p> : null}
@@ -456,9 +539,7 @@ export default function App() {
                 ))}
               </ul>
             </div>
-            <button type="button" className="add" onClick={() => addDish(dish)}>
-              {mode === "detailed" && dish.ordering.option_groups.length ? "选规格" : "加一份"}
-            </button>
+            <button type="button" className="add" onClick={() => addDish(dish)}>加一份</button>
           </article>
         ))}
       </section>
@@ -466,13 +547,40 @@ export default function App() {
       {picking ? (
         <form className="picker-sheet panel" onSubmit={(event) => {
           event.preventDefault();
-          const ids = Object.values(picking.selected);
-          const combo = findCombination(picking.dish, ids);
-          if (combo) setLines((current) => changeQty(current, picking.dish, combo, 1));
+          if (picking.choices) {
+            const choice = picking.choices.find((item) => item.id === picking.selectedChoice);
+            if (choice) {
+              setLines((current) => changeQty(current, picking.dish, null, 1, choice));
+              setToast("添加成功");
+            }
+          } else {
+            const ids = Object.values(picking.selected);
+            const combo = findCombination(picking.dish, ids);
+            if (combo) {
+              setLines((current) => changeQty(current, picking.dish, combo, 1));
+              setToast("添加成功");
+            }
+          }
           setPicking(null);
         }}>
           <h2>{picking.dish.chinese_name || picking.dish.original_name}</h2>
-          {picking.dish.ordering.option_groups.map((group) => (
+          <p>请选择要加的那一种</p>
+          {picking.choices ? (
+            <fieldset>
+              <legend>选项</legend>
+              {picking.choices.map((choice) => (
+                <label key={choice.id}>
+                  <input
+                    type="radio"
+                    name="choice"
+                    checked={picking.selectedChoice === choice.id}
+                    onChange={() => setPicking({ ...picking, selectedChoice: choice.id })}
+                  />
+                  {choice.label} · {choice.text}
+                </label>
+              ))}
+            </fieldset>
+          ) : picking.dish.ordering.option_groups.map((group) => (
             <fieldset key={group.option_group_id}>
               <legend>{group.chinese_label || group.original_label || "选项"}</legend>
               {group.options.map((option) => (
@@ -488,30 +596,57 @@ export default function App() {
               ))}
             </fieldset>
           ))}
-          <button type="submit">按这个组合加一份</button>
+          <button type="submit">按这个选择加一份</button>
           <button type="button" className="ghost" onClick={() => setPicking(null)}>关闭</button>
         </form>
       ) : null}
 
-      <aside className="panel basket">
-        <h2>购物篮</h2>
-        {described.length === 0 ? <p className="muted">还没有加菜。</p> : null}
-        {described.map((line) => {
-          const dish = menu?.items.find((item) => item.dish_id === line.dishId);
-          const combo = dish?.ordering.combinations.find((item) => item.combination_id === line.combinationId);
-          return (
-            <p key={line.key}>
-              {line.name} {line.label} × {line.qty} · {line.payable ? `${line.amount} ${line.currency}${line.cny ? ` · 约 ${line.cny} 元` : ""}` : line.raw || "金额待确认"}
-              {line.available ? "" : " · 这个组合已失效"}
-              <button type="button" className="ghost" onClick={() => dish && setLines((current) => changeQty(current, dish, combo, -1))}>减</button>
-              <button type="button" className="ghost" disabled={!line.available} onClick={() => dish && setLines((current) => changeQty(current, dish, combo, 1))}>加</button>
-            </p>
-          );
-        })}
-        {totals.map(([currency, amount]) => <p key={currency}>小计 {amount} {currency}</p>)}
-        {yuan ? <p>人民币小计约 {yuan} 元</p> : null}
-        {pending.length ? <p>另有 {pending.length} 项金额待确认，没有计入小计。</p> : null}
-      </aside>
+      {placeAsk ? (
+        <div className="place-ask panel">
+          <p>这张菜单上没有餐厅名字，要用当前位置作为记录标题吗？</p>
+          <button type="button" onClick={usePlace}>使用定位</button>
+          <button type="button" className="ghost" onClick={() => { sessionStorage.setItem("menu_place_skip_" + placeAsk, "1"); setPlaceAsk(null); }}>不用</button>
+        </div>
+      ) : null}
+
+      {described.length ? (
+        <button type="button" className="cart-fab" onClick={() => setBasketOpen(true)} aria-label="打开购物篮">
+          <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
+            <path fill="#ffffff" d="M7 18c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm10 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zM7.2 14.6l.1-.2.9-1.6h7.5c.75 0 1.4-.41 1.74-1.03L21 5H6.21L5.27 3H2v2h2l3.6 7.59L6.25 14c-.16.28-.25.61-.25.96C6 16.1 6.9 17 8 17h12v-2H8.42c-.14 0-.25-.11-.25-.25z" />
+          </svg>
+          <b>{cartCount}</b>
+        </button>
+      ) : null}
+
+      {basketOpen ? (
+        <div className="drawer-mask" onClick={() => setBasketOpen(false)}>
+          <aside className="drawer basket" onClick={(event) => event.stopPropagation()}>
+            <div className="panel-head">
+              <h2>购物篮</h2>
+              <button type="button" className="ghost" onClick={() => setBasketOpen(false)}>关闭</button>
+            </div>
+            {described.map((line) => {
+              const dish = menu?.items.find((item) => item.dish_id === line.dishId);
+              const combo = dish?.ordering.combinations.find((item) => item.combination_id === line.combinationId);
+              return (
+                <p key={line.key}>
+                  {line.name} {line.label} × {line.qty} · {line.payable ? `${line.amount} ${line.currency}${line.cny ? ` · 约 ${line.cny} 元` : ""}` : line.raw || "金额待确认"}
+                  {line.available ? "" : " · 这个组合已失效"}
+                  <button type="button" className="ghost" onClick={() => dish && setLines((current) => changeQty(current, dish, combo, -1, line.variant))}>减</button>
+                  <button type="button" className="ghost" disabled={!line.available} onClick={() => dish && setLines((current) => changeQty(current, dish, combo, 1, line.variant))}>加</button>
+                </p>
+              );
+            })}
+            {totals.map(([currency, amount]) => <p key={currency}>小计 {amount} {currency}</p>)}
+            {yuan ? <p>人民币小计约 {yuan} 元</p> : null}
+            {pending.length ? <p>另有 {pending.length} 项金额待确认，没有计入小计。</p> : null}
+            <h3>给店员看</h3>
+            <pre className="uzbek-summary">{uzbekSummary(described)}</pre>
+          </aside>
+        </div>
+      ) : null}
+
+      {toast ? <p className="toast" role="status">{toast}</p> : null}
 
       {zoom ? (
         <div className="lightbox" role="dialog" aria-modal="true" onClick={() => setZoom(null)}>

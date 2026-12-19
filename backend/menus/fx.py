@@ -1,6 +1,9 @@
 import json
+import logging
 import time
 import urllib.request
+
+logger = logging.getLogger(__name__)
 
 _cache = None
 _fetched_at = 0
@@ -14,9 +17,12 @@ def latest():
         try:
             _cache = load()
             _fetched_at = time.time()
+            logger.info("fx fetched source=%s", _cache.get("source"))
             return _cache
         except Exception:
+            logger.warning("fx source failed")
             continue
+    logger.warning("fx unavailable")
     return _cache
 
 

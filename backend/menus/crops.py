@@ -1,9 +1,12 @@
 import io
+import logging
 import threading
 
 from PIL import Image
 
 from .locate import locate_dishes
+
+logger = logging.getLogger(__name__)
 
 _locks = {}
 _locks_guard = threading.Lock()
@@ -61,10 +64,13 @@ def ensure_crops(record):
         items = result.get("items") or []
         if crops_ready(result):
             return result
+        logger.info("crops locate start record=%s dishes=%s", record.pk, len(items))
         try:
             boxes = locate_dishes(image_bytes(record), items)
         except Exception:
+            logger.exception("crops locate failed record=%s", record.pk)
             boxes = {}
+        logger.info("crops locate done record=%s boxes=%s", record.pk, len(boxes))
         updated = []
         for item in items:
             box = boxes.get(item.get("dish_id"))

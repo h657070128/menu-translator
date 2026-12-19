@@ -6,7 +6,7 @@ const { latest, quoteForClient } = require("./fx");
 
 const presets = {
   fast: { flash: "qwen_flash_off" },
-  detailed: { astra: "astra_high", qwen_max: "qwen_max_low" },
+  detailed: { flash: "qwen_flash_off", astra: "astra_high", qwen_max: "qwen_max_low" },
 };
 
 function arg(name) {

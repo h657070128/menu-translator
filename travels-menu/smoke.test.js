@@ -16,13 +16,14 @@ const menu = { currency: "GBP", groups: [{ name: "Grill", zh: "炭烤", price_te
     sizes: [{ text: "Small", zh: "小份", price_text: "£9" }, { text: "Large", zh: "大份", price_text: "£16" }] }] }] };
 
 test("complete prompt bytes match both provider request bodies", () => {
-  for (const [mode, preset] of [["fast", "qwen_flash_off"], ["detailed", "astra_high"], ["detailed-qwen-max", "qwen_max_low"]]) {
+  for (const [mode, preset] of [["fast", "qwen_flash_off"], ["detailed", "astra_high"], ["detailed-qwen-max", "qwen_max_low"], ["detailed-flash", "qwen_flash_off"]]) {
     const bundle = Rules.initialFactBundle(preset);
     const body = Provider.requestBody(preset, Buffer.from("fixture"), "", bundle.id);
-    assert.equal(readFileSync("prompts/" + mode + ".system.txt", "utf8"), body.instructions ?? body.messages[0].content);
+    const archive = mode === "detailed-flash" ? "fast" : mode;
+    assert.equal(readFileSync("prompts/" + archive + ".system.txt", "utf8"), body.instructions ?? body.messages[0].content);
     const instruction = body.messages?.[1].content[0].text ?? body.input[0].content[0].text;
-    assert.equal(readFileSync("prompts/" + mode + ".image.txt", "utf8"), instruction);
-    const archived = JSON.parse(readFileSync("requests/" + mode + ".json", "utf8"));
+    assert.equal(readFileSync("prompts/" + archive + ".image.txt", "utf8"), instruction);
+    const archived = JSON.parse(readFileSync("requests/" + archive + ".json", "utf8"));
     const archiveRequest = Provider.requestBody(preset, Buffer.alloc(0), "", bundle.id);
     assert.deepEqual(archived, archiveRequest);
     if (preset === "qwen_max_low") {
@@ -57,7 +58,7 @@ test("multipart HTTP and SSE keep the two ordering modes distinct", async () => 
     const base = "http://127.0.0.1:" + server.address().port;
     const png = await sharp({ create: { width: 24, height: 24, channels: 3, background: "#fff" } }).png().toBuffer();
     for (const [mode, model, preset] of [
-      ["fast", "flash", "qwen_flash_off"], ["detailed", "astra", "astra_high"], ["detailed", "qwen_max", "qwen_max_low"]
+      ["fast", "flash", "qwen_flash_off"], ["detailed", "flash", "qwen_flash_off"], ["detailed", "astra", "astra_high"], ["detailed", "qwen_max", "qwen_max_low"]
     ]) {
       const form = new FormData();
       form.append("image", new Blob([png], { type: "image/png" }), "fixture.png");
@@ -72,7 +73,7 @@ test("multipart HTTP and SSE keep the two ordering modes distinct", async () => 
       for (const [, e] of events) for (const item of e.changes?.items ?? []) items.set(item.original_name, item);
       const fish = items.get("Fish");
       assert.ok(fish);
-      if (mode === "fast") {
+      if (preset === "qwen_flash_off") {
         assert.equal(fish.ordering.option_groups.length, 0);
         assert.deepEqual(fish.ordering.combinations.map(c => c.original_price.amount), [null]);
         assert.match(fish.display_note.original, /Large £16/);

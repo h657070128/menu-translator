@@ -7,6 +7,7 @@ urlpatterns = [
     path("invite", views.invite),
     path("history", views.history_list),
     path("history/<int:record_id>", views.history_detail),
+    path("history/<int:record_id>/place", views.history_place),
     path("history/<int:record_id>/image", views.history_image),
     path("history/<int:record_id>/thumb", views.history_thumb),
     path("history/<int:record_id>/crop/<str:dish_id>", views.history_crop),

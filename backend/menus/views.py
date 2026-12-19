@@ -14,15 +14,17 @@ from .access import COOKIE, code_matches, request_code, request_invited
 from .crops import cached_crop, ensure_crops, thumbnail_jpeg
 from .fx import latest as latest_fx
 from .models import Recognition
+from .place import reverse_place
 from .pricing import price_result
+from .titles import display_title, needs_place, restaurant_name
 
 logger = logging.getLogger(__name__)
 
 PRESETS = {
     "fast": {"flash": "qwen_flash_off"},
-    "detailed": {"astra": "astra_high", "qwen_max": "qwen_max_low"},
+    "detailed": {"flash": "qwen_flash_off", "astra": "astra_high", "qwen_max": "qwen_max_low"},
 }
-DEFAULT_MODEL = {"fast": "flash", "detailed": "astra"}
+DEFAULT_MODEL = {"fast": "flash", "detailed": "flash"}
 PAGE_SIZE = 10
 
 
@@ -39,19 +41,7 @@ def _provider_configured(recognizer, key_name):
 
 
 def title_from(result):
-    title = (result or {}).get("menu_title")
-    if isinstance(title, str) and title.strip():
-        return title.strip()[:255]
-    if isinstance(title, dict):
-        for key in ("chinese", "zh", "original", "text"):
-            value = title.get(key)
-            if isinstance(value, str) and value.strip():
-                return value.strip()[:255]
-    items = (result or {}).get("items") or []
-    if items:
-        dish = items[0]
-        return (dish.get("chinese_name") or dish.get("original_name") or "未命名菜单")[:255]
-    return "未命名菜单"
+    return restaurant_name(result) or "未命名菜单"
 
 
 def rates_for(record):
@@ -62,6 +52,9 @@ def rates_for(record):
     if rates:
         record.fx = rates
         record.save(update_fields=["fx"])
+        logger.info("history fx filled record=%s", record.id)
+    else:
+        logger.warning("history fx unavailable record=%s", record.id)
     return rates
 
 
@@ -80,7 +73,8 @@ def record_payload(record):
         "model_name": record.model_name,
         "status": record.status,
         "call_id": record.call_id,
-        "title": record.title,
+        "title": display_title(record),
+        "needs_place": needs_place(record),
         "item_count": record.item_count,
         "fx": rates,
         "result": price_result(result, rates),
@@ -90,6 +84,7 @@ def record_payload(record):
 def invited(view):
     def wrapped(request, *args, **kwargs):
         if not request_invited(request):
+            logger.warning("invite rejected path=%s", request.path)
             return JsonResponse({"error": "INVITE_REQUIRED"}, status=401)
         return view(request, *args, **kwargs)
     wrapped.__name__ = view.__name__
@@ -100,7 +95,9 @@ def invited(view):
 def session(request):
     code = request_code(request)
     if code_matches(code):
+        logger.info("session accepted")
         return JsonResponse({"ok": True, "code": code})
+    logger.info("session missing invite")
     return JsonResponse({"ok": False})
 
 
@@ -108,7 +105,9 @@ def session(request):
 def invite(request):
     code = str(request.data.get("code") or "").strip()
     if not code_matches(code):
+        logger.warning("invite invalid")
         return JsonResponse({"error": "INVALID_INVITE"}, status=403)
+    logger.info("invite accepted")
     response = JsonResponse({"ok": True})
     response.set_cookie(COOKIE, code, httponly=True, samesite="Lax", max_age=60 * 60 * 24 * 30)
     return response
@@ -126,6 +125,7 @@ def history_list(request):
     total = Recognition.objects.count()
     start = (page - 1) * PAGE_SIZE
     rows = Recognition.objects.all()[start:start + PAGE_SIZE]
+    logger.info("history list page=%s total=%s", page, total)
     return JsonResponse({
         "records": [
             {
@@ -135,7 +135,8 @@ def history_list(request):
                 "model_name": row.model_name,
                 "status": row.status,
                 "call_id": row.call_id,
-                "title": row.title,
+                "title": display_title(row),
+                "needs_place": needs_place(row),
                 "item_count": row.item_count,
             }
             for row in rows
@@ -151,11 +152,44 @@ def history_list(request):
 def history_detail(request, record_id):
     record = Recognition.objects.filter(pk=record_id).first()
     if record is None:
+        logger.warning("history missing record=%s", record_id)
         return JsonResponse({"error": "NOT_FOUND"}, status=404)
     if request.method == "DELETE":
         record.delete()
+        logger.info("history deleted record=%s", record_id)
         return JsonResponse({"deleted": True})
+    logger.info("history open record=%s title=%s", record_id, display_title(record))
     return JsonResponse(record_payload(record))
+
+
+@api_view(["POST"])
+@invited
+def history_place(request, record_id):
+    record = Recognition.objects.filter(pk=record_id).first()
+    if record is None:
+        logger.warning("place missing record=%s", record_id)
+        return JsonResponse({"error": "NOT_FOUND"}, status=404)
+    if restaurant_name(record.result):
+        logger.info("place skipped record=%s already has restaurant name", record_id)
+        return JsonResponse({"title": display_title(record), "needs_place": False})
+    try:
+        lat = float(request.data.get("lat"))
+        lng = float(request.data.get("lng"))
+    except (TypeError, ValueError):
+        logger.warning("place invalid coordinates record=%s", record_id)
+        return JsonResponse({"error": "INVALID_PLACE"}, status=400)
+    try:
+        name = reverse_place(lat, lng)
+    except Exception:
+        logger.exception("place reverse failed record=%s", record_id)
+        return JsonResponse({"error": "PLACE_UNAVAILABLE"}, status=503)
+    if not name:
+        logger.warning("place unresolved record=%s", record_id)
+        return JsonResponse({"error": "PLACE_UNAVAILABLE"}, status=503)
+    record.title = name
+    record.save(update_fields=["title"])
+    logger.info("place saved record=%s title=%s", record_id, name)
+    return JsonResponse({"title": name, "needs_place": False})
 
 
 @api_view(["GET"])
@@ -163,7 +197,9 @@ def history_detail(request, record_id):
 def history_image(request, record_id):
     record = Recognition.objects.filter(pk=record_id).only("image", "image_type").first()
     if record is None or not record.image:
+        logger.warning("history image missing record=%s", record_id)
         return HttpResponse(status=404)
+    logger.info("history image record=%s", record_id)
     return cached_image(HttpResponse(bytes(record.image), content_type=record.image_type or "image/jpeg"))
 
 
@@ -172,7 +208,9 @@ def history_image(request, record_id):
 def history_thumb(request, record_id):
     record = Recognition.objects.filter(pk=record_id).only("id", "image").first()
     if record is None or not record.image:
+        logger.warning("history thumb missing record=%s", record_id)
         return HttpResponse(status=404)
+    logger.info("history thumb record=%s", record_id)
     return cached_image(HttpResponse(thumbnail_jpeg(record), content_type="image/jpeg"))
 
 
@@ -181,13 +219,19 @@ def history_thumb(request, record_id):
 def history_crop(request, record_id, dish_id):
     record = Recognition.objects.filter(pk=record_id).first()
     if record is None or not record.image:
+        logger.warning("history crop missing record=%s", record_id)
+        return HttpResponse(status=404)
+    if record.mode != "detailed":
+        logger.info("history crop skipped record=%s mode=%s", record_id, record.mode)
         return HttpResponse(status=404)
     result = ensure_crops(record)
     dish = next((item for item in result.get("items") or [] if item.get("dish_id") == dish_id), None)
     box = (dish or {}).get("crop")
     if not box:
+        logger.warning("history crop box missing record=%s dish=%s", record_id, dish_id)
         return HttpResponse(status=404)
     full = request.query_params.get("full") == "1"
+    logger.info("history crop record=%s dish=%s full=%s", record_id, dish_id, full)
     return cached_image(HttpResponse(cached_crop(record, dish_id, box, full), content_type="image/jpeg"))
 
 
@@ -196,25 +240,32 @@ def history_crop(request, record_id, dish_id):
 @parser_classes([MultiPartParser, FormParser])
 def recognize(request):
     mode = request.query_params.get("mode")
+    logger.info("recognize start mode=%s model=%s", request.query_params.get("mode"), request.query_params.get("model"))
     if mode not in PRESETS:
+        logger.warning("recognize invalid mode=%s", mode)
         return JsonResponse({"error": "INVALID_MODE"}, status=400)
     model = request.query_params.get("model") or DEFAULT_MODEL[mode]
     if model not in PRESETS[mode]:
+        logger.warning("recognize invalid model=%s mode=%s", model, mode)
         return JsonResponse({"error": "INVALID_MODEL_FOR_MODE"}, status=400)
     upload = request.FILES.get("image")
     if upload is None or upload.size == 0:
+        logger.warning("recognize missing upload")
         return JsonResponse({"error": "INVALID_UPLOAD"}, status=400)
     if upload.size > 8 * 1024 * 1024:
+        logger.warning("recognize image too large bytes=%s", upload.size)
         return JsonResponse({"error": "IMAGE_TOO_LARGE"}, status=413)
 
     recognizer = Path(os.environ["RECOGNIZER_DIR"])
     node = os.environ.get("NODE_BIN", "node")
     key_name = "OPENAI_API_KEY" if PRESETS[mode][model] == "astra_high" else "QWEN_API_KEY"
     if not _provider_configured(recognizer, key_name):
+        logger.warning("recognize provider missing model=%s", model)
         return JsonResponse({"error": "PROVIDER_NOT_CONFIGURED"}, status=503)
     try:
         Image.open(upload).verify()
     except Exception:
+        logger.warning("recognize invalid image")
         return JsonResponse({"error": "INVALID_IMAGE"}, status=400)
     finally:
         upload.seek(0)
@@ -272,7 +323,12 @@ def recognize(request):
                     result=result,
                     image=image,
                 )
-                ensure_crops(record)
+                logger.info("recognize saved record=%s title=%s items=%s status=%s", record.id, record.title, record.item_count, record.status)
+                if mode == "detailed":
+                    ensure_crops(record)
+                    logger.info("recognize crops ready record=%s", record.id)
+                else:
+                    logger.info("recognize crops skipped record=%s mode=%s", record.id, mode)
         finally:
             work.cleanup()
 
