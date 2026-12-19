@@ -1,6 +1,12 @@
 from django.contrib import admin
 
-from .models import Recognition
+from .models import InviteCode, Recognition
+
+
+@admin.register(InviteCode)
+class InviteCodeAdmin(admin.ModelAdmin):
+    list_display = ("id", "code", "created_at")
+    search_fields = ("code",)
 
 
 @admin.register(Recognition)

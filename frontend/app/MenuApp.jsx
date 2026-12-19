@@ -24,17 +24,85 @@ const STATUS = {
   failed: "识别失败",
 };
 
-function priceLabel(combo) {
+function thousands(text) {
+  const match = String(text || "").match(/(\d{1,3}(?:\.\d{3})+|\d{1,3}(?:[ \u00a0]\d{3})+|\d{4,})/);
+  if (!match) return null;
+  return match[1].replace(/[.\s\u00a0]/g, "");
+}
+
+function cnyOf(amount, fx) {
+  const per = Number(fx?.perCny?.UZS);
+  if (!amount || !per) return null;
+  return (Math.round((Number(amount) / per) * 100) / 100).toFixed(2);
+}
+
+function pricedText(amount, fx, raw) {
+  const cny = cnyOf(amount, fx);
+  const original = raw || `${amount} UZS`;
+  return cny ? `${original} · 约 ${cny} 元` : original;
+}
+
+function notePrices(dish, fx) {
+  const note = dish.display_note?.chinese || dish.display_note?.original || "";
+  return note.split(" · ").flatMap((segment) => {
+    const clean = segment.replace(/（约\s*[\d.]+\s*元）/g, "").trim();
+    const amount = thousands(clean);
+    if (!amount || Number(amount) < 1000) return [];
+    const label = clean.replace(/(?:\d{1,3}(?:\.\d{3})+|\d{1,3}(?:[ \u00a0]\d{3})+|\d{4,}).*$/, "").trim();
+    return [{ label: label || "价格", text: pricedText(amount, fx, clean.match(/\d[\d.\s\u00a0]*/)?.[0]?.trim()) }];
+  });
+}
+
+function priceLabel(combo, fx) {
   const price = combo?.original_price;
   if (!price) return "金额待确认";
   if (combo.price_status === "confirmed" && price.kind === "fixed" && price.amount) {
     const original = [price.amount, price.printed_currency].filter(Boolean).join(" ");
     return price.cny_amount ? `${original} · 约 ${price.cny_amount} 元` : original;
   }
-  return price.raw_text || "金额待确认";
+  const raw = price.raw_text || "";
+  if (raw.includes("/")) {
+    return raw.split("/").map((part) => {
+      const amount = thousands(part);
+      return amount ? pricedText(amount, fx, part.trim()) : part.trim();
+    }).join(" / ");
+  }
+  const amount = thousands(raw);
+  if (amount) return pricedText(amount, fx, raw);
+  return raw || "金额待确认";
+}
+
+function visibleNote(text) {
+  if (!text) return "";
+  return String(text).split(" · ").filter((segment) => {
+    const clean = segment.replace(/（约\s*[\d.]+\s*元）/g, "").trim();
+    const amount = thousands(clean);
+    return !(amount && Number(amount) >= 1000);
+  }).join(" · ").trim();
+}
+
+function dishPrices(dish, fx) {
+  const rows = dish.ordering.presentation.price_rows.length
+    ? dish.ordering.presentation.price_rows
+    : [{ combination_ids: [dish.ordering.presentation.default_combination_id], original_label: null }];
+  const rendered = rows.map((row) => {
+    const combo = dish.ordering.combinations.find((item) => row.combination_ids.includes(item.combination_id));
+    return { key: row.combination_ids.join("-"), label: row.chinese_label || row.original_label || "价格", text: priceLabel(combo, fx) };
+  });
+  if (rendered.every((row) => row.text === "金额待确认")) {
+    const extra = notePrices(dish, fx);
+    if (extra.length) return extra.map((row, index) => ({ key: "note-" + index, ...row }));
+  }
+  return rendered;
 }
 
 export default function App() {
+  const [ready, setReady] = useState(false);
+  const [unlocked, setUnlocked] = useState(false);
+  const [invite, setInvite] = useState("");
+  const [inviteCode, setInviteCode] = useState("");
+  const [inviteError, setInviteError] = useState("");
+  const [opening, setOpening] = useState(false);
   const [mode, setMode] = useState("fast");
   const [model, setModel] = useState("flash");
   const [file, setFile] = useState(null);
@@ -47,35 +115,100 @@ export default function App() {
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [openId, setOpenId] = useState(null);
+  const [cropId, setCropId] = useState(null);
   const [historyImage, setHistoryImage] = useState("");
+  const [zoom, setZoom] = useState(null);
   const preview = useMemo(() => (file ? URL.createObjectURL(file) : ""), [file]);
   const abortRef = useRef(null);
   const basketCall = useRef(null);
   const fileInput = useRef(null);
+  const shownImage = historyImage || preview;
+  const inviteQuery = inviteCode ? "invite=" + encodeURIComponent(inviteCode) : "";
+
+  function api(path, options = {}) {
+    const headers = { ...(options.headers || {}) };
+    if (inviteCode) headers["X-Invite-Code"] = inviteCode;
+    return fetch(path, { ...options, headers });
+  }
+
+  function media(path) {
+    if (!inviteQuery) return path;
+    return path + (path.includes("?") ? "&" : "?") + inviteQuery;
+  }
 
   useEffect(() => () => preview && URL.revokeObjectURL(preview), [preview]);
-  useEffect(() => { refreshHistory(); }, []);
+  useEffect(() => {
+    const saved = sessionStorage.getItem("menu_invite") || "";
+    fetch("/api/menu/session", { headers: saved ? { "X-Invite-Code": saved } : {} }).then((response) => response.json()).then((data) => {
+      if (data.ok && data.code) {
+        sessionStorage.setItem("menu_invite", data.code);
+        setInviteCode(data.code);
+        setUnlocked(true);
+      }
+      setReady(true);
+    }).catch(() => setReady(true));
+  }, []);
+  useEffect(() => { if (unlocked && inviteCode) refreshHistory(); }, [unlocked, inviteCode]);
+  useEffect(() => {
+    if (!zoom) return undefined;
+    const close = (event) => { if (event.key === "Escape") setZoom(null); };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [zoom]);
 
   async function refreshHistory(nextPage = 1) {
-    const response = await fetch("/api/menu/history?page=" + nextPage);
+    const response = await api("/api/menu/history?page=" + nextPage);
+    if (response.status === 401) {
+      setUnlocked(false);
+      return null;
+    }
     const data = await response.json().catch(() => ({}));
     setRecords(data.records || []);
     setPage(data.page || nextPage);
     setTotal(data.total || 0);
+    return data;
+  }
+
+  async function unlock(event) {
+    event.preventDefault();
+    setInviteError("");
+    const response = await fetch("/api/menu/invite", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code: invite.trim() }),
+    });
+    if (!response.ok) {
+      setInviteError("邀请码不正确");
+      return;
+    }
+    const code = invite.trim();
+    sessionStorage.setItem("menu_invite", code);
+    setInviteCode(code);
+    setUnlocked(true);
   }
 
   async function openRecord(id) {
-    const response = await fetch("/api/menu/history/" + id);
-    if (!response.ok) return;
-    const record = await response.json();
-    setOpenId(id);
-    setMenu({ ...record.result, status: record.status, fx: record.fx, call_id: record.call_id });
-    setHistoryImage("/api/menu/history/" + id + "/image");
-    setFile(null);
-    if (fileInput.current) fileInput.current.value = "";
-    setLines([]);
+    setOpening(true);
     setError("");
-    setPicking(null);
+    try {
+      const response = await api("/api/menu/history/" + id);
+      if (response.status === 401) {
+        setUnlocked(false);
+        return;
+      }
+      if (!response.ok) return;
+      const record = await response.json();
+      setOpenId(id);
+      setCropId(id);
+      setMenu({ ...record.result, status: record.status, fx: record.fx, call_id: record.call_id });
+      setHistoryImage("/api/menu/history/" + id + "/image");
+      setFile(null);
+      if (fileInput.current) fileInput.current.value = "";
+      setLines([]);
+      setPicking(null);
+    } finally {
+      setOpening(false);
+    }
   }
 
   function chooseFile(event) {
@@ -84,6 +217,7 @@ export default function App() {
     if (!next) return;
     abortRef.current?.abort();
     setOpenId(null);
+    setCropId(null);
     setHistoryImage("");
     setMenu(null);
     setLines([]);
@@ -109,37 +243,43 @@ export default function App() {
     setPicking(null);
     basketCall.current = null;
     setOpenId(null);
+    setCropId(null);
     setHistoryImage("");
     setBusy(true);
     try {
-      await readMenu({
+      const state = await readMenu({
         image: file,
         mode,
         model,
+        inviteCode,
         signal: controller.signal,
-        onUpdate(state) {
-          if (state.call_id && basketCall.current !== state.call_id) {
-            basketCall.current = state.call_id;
+        onUpdate(next) {
+          if (next.call_id && basketCall.current !== next.call_id) {
+            basketCall.current = next.call_id;
             setLines([]);
           }
-          setMenu(state);
+          setMenu(next);
         },
       });
+      const data = await refreshHistory(1);
+      const saved = (data?.records || []).find((record) => record.call_id && record.call_id === state?.call_id);
+      if (saved) setCropId(saved.id);
     } catch (err) {
       if (err.name === "AbortError") return;
-      setError(err.message || "识别失败");
+      setError(err.message === "INVITE_REQUIRED" ? "需要邀请码" : (err.message || "识别失败"));
+      setMenu((current) => current || { status: "failed", items: [] });
     } finally {
       setBusy(false);
-      refreshHistory(1);
     }
   }
 
   async function deleteRecord(id) {
     if (!window.confirm("删除这条识别记录？")) return;
-    const response = await fetch("/api/menu/history/" + id, { method: "DELETE" });
+    const response = await api("/api/menu/history/" + id, { method: "DELETE" });
     if (!response.ok) return;
     if (openId === id) {
       setOpenId(null);
+      setCropId(null);
       setMenu(null);
       setHistoryImage("");
       setLines([]);
@@ -166,35 +306,61 @@ export default function App() {
   const totals = subtotals(described);
   const yuan = cnySubtotal(described);
   const pending = described.filter((line) => !line.payable);
+  const failed = Boolean(error) || menu?.status === "failed";
+  const reading = busy || menu?.status === "reading" || menu?.status === "waiting";
+
+  if (!ready) return <main className="gate"><p>正在打开…</p></main>;
+  if (!unlocked) {
+    return (
+      <main className="gate">
+        <form className="invite" onSubmit={unlock}>
+          <p className="eyebrow">乌兹别克斯坦旅行</p>
+          <h1>菜单翻译</h1>
+          <p>输入邀请码后才能识别菜单。</p>
+          <input value={invite} onChange={(event) => setInvite(event.target.value)} placeholder="邀请码" autoComplete="off" />
+          <button type="submit">进入</button>
+          {inviteError ? <p className="status bad">{inviteError}</p> : null}
+        </form>
+      </main>
+    );
+  }
 
   return (
     <main>
       <header>
         <p className="eyebrow">乌兹别克斯坦旅行</p>
         <h1>菜单翻译</h1>
-        <p>快速档直接记菜。精细档先选规格和口味，再按选中的组合算价。标价会按当天汇率换成人民币。</p>
+        <p>拍下菜单，逐道看成中文。价格会按当天汇率换成人民币。</p>
       </header>
-      <section className="history">
-        <h2>识别记录</h2>
-        {records.length === 0 ? <p>还没有保存过菜单。</p> : null}
+
+      <section className="panel history">
+        <div className="panel-head">
+          <h2>识别记录</h2>
+          <span>{total} 条</span>
+        </div>
+        {records.length === 0 ? <p className="muted">还没有保存过菜单。</p> : null}
         {records.map((record) => (
           <div className="history-row" key={record.id}>
             <button type="button" onClick={() => openRecord(record.id)}>
-              <img src={"/api/menu/history/" + record.id + "/thumb"} alt="" />
-              <span>{new Date(record.created_at).toLocaleString("zh-CN", { hour12: false })} · {record.title} · {record.item_count} 道</span>
+              <img src={media("/api/menu/history/" + record.id + "/thumb")} alt="" />
+              <span>
+                <strong>{record.title}</strong>
+                <small>{new Date(record.created_at).toLocaleString("zh-CN", { hour12: false })} · {record.item_count} 道</small>
+              </span>
             </button>
-            <button type="button" onClick={() => deleteRecord(record.id)}>删除</button>
+            <button type="button" className="ghost danger" onClick={() => deleteRecord(record.id)}>删除</button>
           </div>
         ))}
         {total > 0 ? (
           <div className="history-pages">
-            <button type="button" disabled={page <= 1} onClick={() => refreshHistory(page - 1)}>上一页</button>
+            <button type="button" className="ghost" disabled={page <= 1} onClick={() => refreshHistory(page - 1)}>上一页</button>
             <span>第 {page} / {Math.max(1, Math.ceil(total / 10))} 页</span>
-            <button type="button" disabled={page >= Math.ceil(total / 10)} onClick={() => refreshHistory(page + 1)}>下一页</button>
+            <button type="button" className="ghost" disabled={page >= Math.ceil(total / 10)} onClick={() => refreshHistory(page + 1)}>下一页</button>
           </div>
         ) : null}
       </section>
-      <form onSubmit={recognize}>
+
+      <form className="panel" onSubmit={recognize}>
         <div className="modes" role="group" aria-label="识别档位">
           {MODES.map((item) => (
             <button key={item.id} type="button" aria-pressed={mode === item.id} onClick={() => chooseMode(item.id)}>
@@ -202,7 +368,7 @@ export default function App() {
             </button>
           ))}
         </div>
-        <label>
+        <label className="model">
           模型
           <select value={model} onChange={(event) => setModel(event.target.value)}>
             {MODELS[mode].map((item) => (
@@ -212,41 +378,69 @@ export default function App() {
         </label>
         <label className="picker">
           <input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp" onChange={chooseFile} />
-          <span>{file ? file.name : "选择菜单照片"}</span>
+          <strong>{file ? file.name : "选择菜单照片"}</strong>
+          <span>支持 JPEG、PNG、WebP</span>
         </label>
-        {historyImage ? <img src={historyImage} alt="这次识别的菜单" /> : preview ? <img src={preview} alt="待识别的菜单" /> : null}
-        <button type="submit" disabled={!file || busy}>开始识别</button>
-        {busy ? (
-          <button type="button" onClick={() => abortRef.current?.abort()}>取消</button>
+        {shownImage ? (
+          <button type="button" className="photo" onClick={() => setZoom({ src: historyImage ? media(historyImage) : shownImage, alt: "菜单原图" })}>
+            <img src={historyImage ? media(historyImage) : shownImage} alt="菜单原图，点击放大" />
+          </button>
         ) : null}
+        <div className="actions">
+          <button type="submit" disabled={!file || busy}>开始识别</button>
+          {busy ? <button type="button" className="ghost" onClick={() => abortRef.current?.abort()}>取消</button> : null}
+        </div>
       </form>
-      {error ? <p className="error">{error}</p> : null}
-      {menu ? <p>{STATUS[menu.status] || menu.status}</p> : null}
-      {menu?.fx?.perCny?.UZS ? <p>汇率：1 元 ≈ {Number(menu.fx.perCny.UZS).toLocaleString("zh-CN")} 苏姆，更新于 {menu.fx.asOf}</p> : null}
-      <section>
+
+      {opening ? (
+        <p className="status busy" role="status">
+          <span className="spinner" aria-hidden="true" />
+          正在打开这条记录，第一次可能需要一会儿
+        </p>
+      ) : null}
+      {reading ? (
+        <p className="status busy" role="status">
+          <span className="spinner" aria-hidden="true" />
+          正在识别，菜品会一道一道出现
+        </p>
+      ) : null}
+      {error ? <p className="status bad">{error === "识别失败" ? error : "识别失败 · " + error}</p> : null}
+      {menu && !reading ? <p className={failed ? "status bad" : "status"}>{STATUS[menu.status] || menu.status}</p> : null}
+      {menu?.fx?.perCny?.UZS ? <p className="fx">汇率：1 元 ≈ {Number(menu.fx.perCny.UZS).toLocaleString("zh-CN")} 苏姆，更新于 {menu.fx.asOf}</p> : null}
+
+      <section className="dishes">
         {(menu?.items || []).map((dish) => (
           <article key={dish.dish_id}>
-            <div>
+            {cropId ? (
+              <button
+                type="button"
+                className="crop"
+                onClick={() => setZoom({ src: media("/api/menu/history/" + cropId + "/crop/" + dish.dish_id + "?full=1"), alt: dish.chinese_name || dish.original_name })}
+              >
+                <img src={media("/api/menu/history/" + cropId + "/crop/" + dish.dish_id)} alt={(dish.chinese_name || dish.original_name) + " 在原图中的样子"} />
+              </button>
+            ) : <div className="crop placeholder" aria-hidden="true" />}
+            <div className="dish-body">
               <h2>{dish.chinese_name || dish.original_name}</h2>
-              {dish.chinese_name ? <p>{dish.original_name}</p> : null}
+              {dish.chinese_name ? <p className="original">{dish.original_name}</p> : null}
               {dish.explanation ? <p>{dish.explanation}</p> : null}
-              {dish.display_note?.original ? <p className="note">{dish.display_note.original}</p> : null}
-              {dish.display_note?.chinese ? <p className="note">{dish.display_note.chinese}</p> : null}
+              {visibleNote(dish.display_note?.original) ? <p className="note">{visibleNote(dish.display_note.original)}</p> : null}
+              {visibleNote(dish.display_note?.chinese) ? <p className="note">{visibleNote(dish.display_note.chinese)}</p> : null}
               <ul>
-                {(dish.ordering.presentation.price_rows.length ? dish.ordering.presentation.price_rows : [{ combination_ids: [dish.ordering.presentation.default_combination_id], original_label: null }]).map((row) => {
-                  const combo = dish.ordering.combinations.find((item) => row.combination_ids.includes(item.combination_id));
-                  return <li key={row.combination_ids.join("-")}>{row.chinese_label || row.original_label || "价格"} · {priceLabel(combo)}</li>;
-                })}
+                {dishPrices(dish, menu.fx).map((row) => (
+                  <li key={row.key}>{row.label} · {row.text}</li>
+                ))}
               </ul>
             </div>
-            <button type="button" onClick={() => addDish(dish)}>
+            <button type="button" className="add" onClick={() => addDish(dish)}>
               {mode === "detailed" && dish.ordering.option_groups.length ? "选规格" : "加一份"}
             </button>
           </article>
         ))}
       </section>
+
       {picking ? (
-        <form className="picker-sheet" onSubmit={(event) => {
+        <form className="picker-sheet panel" onSubmit={(event) => {
           event.preventDefault();
           const ids = Object.values(picking.selected);
           const combo = findCombination(picking.dish, ids);
@@ -271,12 +465,13 @@ export default function App() {
             </fieldset>
           ))}
           <button type="submit">按这个组合加一份</button>
-          <button type="button" onClick={() => setPicking(null)}>关闭</button>
+          <button type="button" className="ghost" onClick={() => setPicking(null)}>关闭</button>
         </form>
       ) : null}
-      <aside>
+
+      <aside className="panel basket">
         <h2>购物篮</h2>
-        {described.length === 0 ? <p>还没有加菜。</p> : null}
+        {described.length === 0 ? <p className="muted">还没有加菜。</p> : null}
         {described.map((line) => {
           const dish = menu?.items.find((item) => item.dish_id === line.dishId);
           const combo = dish?.ordering.combinations.find((item) => item.combination_id === line.combinationId);
@@ -284,8 +479,8 @@ export default function App() {
             <p key={line.key}>
               {line.name} {line.label} × {line.qty} · {line.payable ? `${line.amount} ${line.currency}${line.cny ? ` · 约 ${line.cny} 元` : ""}` : line.raw || "金额待确认"}
               {line.available ? "" : " · 这个组合已失效"}
-              <button type="button" onClick={() => dish && setLines((current) => changeQty(current, dish, combo, -1))}>减</button>
-              <button type="button" disabled={!line.available} onClick={() => dish && setLines((current) => changeQty(current, dish, combo, 1))}>加</button>
+              <button type="button" className="ghost" onClick={() => dish && setLines((current) => changeQty(current, dish, combo, -1))}>减</button>
+              <button type="button" className="ghost" disabled={!line.available} onClick={() => dish && setLines((current) => changeQty(current, dish, combo, 1))}>加</button>
             </p>
           );
         })}
@@ -293,6 +488,12 @@ export default function App() {
         {yuan ? <p>人民币小计约 {yuan} 元</p> : null}
         {pending.length ? <p>另有 {pending.length} 项金额待确认，没有计入小计。</p> : null}
       </aside>
+
+      {zoom ? (
+        <div className="lightbox" role="dialog" aria-modal="true" onClick={() => setZoom(null)}>
+          <img src={zoom.src} alt={zoom.alt} />
+        </div>
+      ) : null}
     </main>
   );
 }

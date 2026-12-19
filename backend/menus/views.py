@@ -11,6 +11,8 @@ from PIL import Image
 from rest_framework.decorators import api_view, parser_classes
 from rest_framework.parsers import FormParser, MultiPartParser
 
+from .access import COOKIE, code_matches, request_code, request_invited
+from .crops import crop_jpeg, ensure_crops
 from .fx import latest as latest_fx
 from .models import Recognition
 from .pricing import price_result
@@ -66,6 +68,7 @@ def rates_for(record):
 
 def record_payload(record):
     rates = rates_for(record)
+    result = ensure_crops(record)
     return {
         "id": record.id,
         "created_at": record.created_at.isoformat(),
@@ -76,11 +79,39 @@ def record_payload(record):
         "title": record.title,
         "item_count": record.item_count,
         "fx": rates,
-        "result": price_result(record.result, rates),
+        "result": price_result(result, rates),
     }
 
 
+def invited(view):
+    def wrapped(request, *args, **kwargs):
+        if not request_invited(request):
+            return JsonResponse({"error": "INVITE_REQUIRED"}, status=401)
+        return view(request, *args, **kwargs)
+    wrapped.__name__ = view.__name__
+    return wrapped
+
+
 @api_view(["GET"])
+def session(request):
+    code = request_code(request)
+    if code_matches(code):
+        return JsonResponse({"ok": True, "code": code})
+    return JsonResponse({"ok": False})
+
+
+@api_view(["POST"])
+def invite(request):
+    code = str(request.data.get("code") or "").strip()
+    if not code_matches(code):
+        return JsonResponse({"error": "INVALID_INVITE"}, status=403)
+    response = JsonResponse({"ok": True})
+    response.set_cookie(COOKIE, code, httponly=True, samesite="Lax", max_age=60 * 60 * 24 * 30)
+    return response
+
+
+@api_view(["GET"])
+@invited
 def history_list(request):
     try:
         page = int(request.query_params.get("page", "1"))
@@ -99,6 +130,7 @@ def history_list(request):
                 "mode": row.mode,
                 "model_name": row.model_name,
                 "status": row.status,
+                "call_id": row.call_id,
                 "title": row.title,
                 "item_count": row.item_count,
             }
@@ -111,6 +143,7 @@ def history_list(request):
 
 
 @api_view(["GET", "DELETE"])
+@invited
 def history_detail(request, record_id):
     record = Recognition.objects.filter(pk=record_id).first()
     if record is None:
@@ -122,6 +155,7 @@ def history_detail(request, record_id):
 
 
 @api_view(["GET"])
+@invited
 def history_image(request, record_id):
     record = Recognition.objects.filter(pk=record_id).only("image", "image_type").first()
     if record is None or not record.image:
@@ -130,6 +164,7 @@ def history_image(request, record_id):
 
 
 @api_view(["GET"])
+@invited
 def history_thumb(request, record_id):
     record = Recognition.objects.filter(pk=record_id).only("image").first()
     if record is None or not record.image:
@@ -142,7 +177,24 @@ def history_thumb(request, record_id):
     return HttpResponse(output.getvalue(), content_type="image/jpeg")
 
 
+@api_view(["GET"])
+@invited
+def history_crop(request, record_id, dish_id):
+    record = Recognition.objects.filter(pk=record_id).first()
+    if record is None or not record.image:
+        return HttpResponse(status=404)
+    result = ensure_crops(record)
+    dish = next((item for item in result.get("items") or [] if item.get("dish_id") == dish_id), None)
+    box = (dish or {}).get("crop")
+    if not box:
+        return HttpResponse(status=404)
+    full = request.query_params.get("full") == "1"
+    image = crop_jpeg(bytes(record.image), box, None if full else 240)
+    return HttpResponse(image, content_type="image/jpeg")
+
+
 @api_view(["POST"])
+@invited
 @parser_classes([MultiPartParser, FormParser])
 def recognize(request):
     mode = request.query_params.get("mode")
@@ -210,7 +262,7 @@ def recognize(request):
                 payload = json.loads(result_path.read_text())
                 result = payload.get("result") or {"items": []}
                 image = image_path.read_bytes() if image_path.exists() else None
-                Recognition.objects.create(
+                record = Recognition.objects.create(
                     mode=mode,
                     model_name=model,
                     preset=PRESETS[mode][model],
@@ -222,6 +274,7 @@ def recognize(request):
                     result=result,
                     image=image,
                 )
+                ensure_crops(record)
         finally:
             work.cleanup()
 

@@ -2,13 +2,14 @@ import { createParser } from "eventsource-parser";
 
 const keys = { groups: "group_id", items: "dish_id", evidence: "evidence_id", issues: "issue_id" };
 
-export async function readMenu({ image, mode, model, signal, onUpdate, url = "/api/menu/recognize", accessToken }) {
+export async function readMenu({ image, mode, model, signal, onUpdate, url = "/api/menu/recognize", accessToken, inviteCode }) {
   const endpoint = new URL(url, globalThis.location.href);
   endpoint.searchParams.set("mode", mode);
   if (model) endpoint.searchParams.set("model", model);
   const body = new FormData();
   body.append("image", image);
   const headers = accessToken ? { Authorization: "Bearer " + accessToken } : {};
+  if (inviteCode) headers["X-Invite-Code"] = inviteCode;
   const response = await fetch(endpoint, { method: "POST", headers, body, signal });
   if (!response.ok || !response.body || !response.headers.get("content-type")?.startsWith("text/event-stream")) {
     const detail = await response.json().catch(() => ({}));
