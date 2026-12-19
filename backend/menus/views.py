@@ -10,6 +10,7 @@ from PIL import Image
 from rest_framework.decorators import api_view, parser_classes
 from rest_framework.parsers import FormParser, MultiPartParser
 
+from .fx import latest as latest_fx
 from .models import Recognition
 from .pricing import price_result
 
@@ -49,7 +50,19 @@ def title_from(result):
     return "未命名菜单"
 
 
+def rates_for(record):
+    rates = record.fx if (record.fx or {}).get("perCny", {}).get("UZS") else None
+    if rates:
+        return rates
+    rates = latest_fx()
+    if rates:
+        record.fx = rates
+        record.save(update_fields=["fx"])
+    return rates
+
+
 def record_payload(record):
+    rates = rates_for(record)
     return {
         "id": record.id,
         "created_at": record.created_at.isoformat(),
@@ -59,8 +72,8 @@ def record_payload(record):
         "call_id": record.call_id,
         "title": record.title,
         "item_count": record.item_count,
-        "fx": record.fx,
-        "result": price_result(record.result, record.fx),
+        "fx": rates,
+        "result": price_result(record.result, rates),
     }
 
 
@@ -151,18 +164,25 @@ def recognize(request):
     source = Path(work.name) / f"upload{suffix}"
     result_path = Path(work.name) / "result.json"
     image_path = Path(work.name) / "menu.jpg"
+    fx_path = Path(work.name) / "fx.json"
+    rates = latest_fx()
+    if rates:
+        fx_path.write_text(json.dumps(rates))
     with source.open("wb") as handle:
         for chunk in upload.chunks():
             handle.write(chunk)
 
     def stream():
         try:
+            command = [
+                node, "--env-file=.env", "recognize-cli.js",
+                "--mode", mode, "--model", model, "--image", str(source),
+                "--result", str(result_path), "--image-out", str(image_path),
+            ]
+            if rates:
+                command.extend(["--fx", str(fx_path)])
             process = subprocess.Popen(
-                [
-                    node, "--env-file=.env", "recognize-cli.js",
-                    "--mode", mode, "--model", model, "--image", str(source),
-                    "--result", str(result_path), "--image-out", str(image_path),
-                ],
+                command,
                 cwd=recognizer,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
@@ -186,7 +206,7 @@ def recognize(request):
                     call_id=payload.get("call_id") or "",
                     title=title_from(result),
                     item_count=len(result.get("items") or []),
-                    fx=payload.get("fx"),
+                    fx=payload.get("fx") or rates,
                     result=result,
                     image=image,
                 )

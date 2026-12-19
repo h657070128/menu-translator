@@ -36,8 +36,14 @@ async function main() {
   }
   const image = await normalize(readFileSync(imagePath));
   writeFileSync(imageOut, image);
+  const fxPath = arg("--fx");
   let rates = null;
-  try { rates = await latest(); } catch { rates = null; }
+  if (fxPath) {
+    try { rates = JSON.parse(readFileSync(fxPath, "utf8")); } catch { rates = null; }
+  }
+  if (!rates?.perCny?.UZS) {
+    try { rates = await latest(); } catch { rates = null; }
+  }
   let seq = 0;
   const outcome = await recognize({
     mode,
