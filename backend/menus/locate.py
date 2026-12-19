@@ -1,8 +1,11 @@
 import base64
+import io
 import json
 import os
 import urllib.request
 from pathlib import Path
+
+from PIL import Image
 
 ENDPOINT = "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions"
 MODEL = "qwen3.8-flash"
@@ -23,12 +26,21 @@ def qwen_key():
     return ""
 
 
+def locate_image(image_bytes):
+    image = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+    image.thumbnail((1280, 1280))
+    output = io.BytesIO()
+    image.save(output, format="JPEG", quality=80)
+    return output.getvalue()
+
+
 def locate_dishes(image_bytes, dishes):
     names = [dish.get("original_name") or dish.get("chinese_name") or "" for dish in dishes]
     names = [name for name in names if name]
     key = qwen_key()
     if not names or not key or not image_bytes:
         return {}
+    image_bytes = locate_image(image_bytes)
     prompt = (
         "Locate each dish on this menu photo. Return JSON only, no markdown.\n"
         'Schema: {"boxes":[{"name":"exact dish name","x":0.0,"y":0.0,"w":0.0,"h":0.0}]}\n'

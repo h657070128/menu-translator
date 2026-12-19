@@ -36,21 +36,42 @@ function cnyOf(amount, fx) {
   return (Math.round((Number(amount) / per) * 100) / 100).toFixed(2);
 }
 
-function pricedText(amount, fx, raw) {
+function pricedText(amount, fx) {
   const cny = cnyOf(amount, fx);
-  const original = raw || `${amount} UZS`;
+  const original = `${amount} UZS`;
   return cny ? `${original} · 约 ${cny} 元` : original;
 }
 
-function notePrices(dish, fx) {
-  const note = dish.display_note?.chinese || dish.display_note?.original || "";
-  return note.split(" · ").flatMap((segment) => {
+function priceMatch(text) {
+  const matches = [...String(text || "").matchAll(/(\d{1,3}(?:\.\d{3})+|\d{1,3}(?:[ \u00a0]\d{3})+|\d{4,})/g)];
+  return matches.length ? matches[matches.length - 1] : null;
+}
+
+function priceParts(text) {
+  return String(text || "").split(/\s*[·/]\s*/).flatMap((segment) => {
     const clean = segment.replace(/（约\s*[\d.]+\s*元）/g, "").trim();
-    const amount = thousands(clean);
+    const match = priceMatch(clean);
+    if (!match) return [];
+    const amount = match[1].replace(/[.\s\u00a0]/g, "");
     if (!amount || Number(amount) < 1000) return [];
-    const label = clean.replace(/(?:\d{1,3}(?:\.\d{3})+|\d{1,3}(?:[ \u00a0]\d{3})+|\d{4,}).*$/, "").trim();
-    return [{ label: label || "价格", text: pricedText(amount, fx, clean.match(/\d[\d.\s\u00a0]*/)?.[0]?.trim()) }];
+    const label = clean.slice(0, match.index).replace(/so['’ʻʼ`]?m|сўм|сум|\buzs\b|\bsom\b/gi, "").trim();
+    return [{ label: label || "价格", amount }];
   });
+}
+
+function notePrices(dish, fx) {
+  for (const note of [dish.display_note?.chinese, dish.display_note?.original]) {
+    const rows = priceParts(note);
+    if (rows.length) return rows.map((row) => ({ label: row.label, text: pricedText(row.amount, fx) }));
+  }
+  return [];
+}
+
+function dishNotes(dish) {
+  const original = visibleNote(dish.display_note?.original);
+  const chinese = visibleNote(dish.display_note?.chinese);
+  if (original && chinese && original === chinese) return [chinese];
+  return [original, chinese].filter(Boolean);
 }
 
 function priceLabel(combo, fx) {
@@ -61,14 +82,9 @@ function priceLabel(combo, fx) {
     return price.cny_amount ? `${original} · 约 ${price.cny_amount} 元` : original;
   }
   const raw = price.raw_text || "";
-  if (raw.includes("/")) {
-    return raw.split("/").map((part) => {
-      const amount = thousands(part);
-      return amount ? pricedText(amount, fx, part.trim()) : part.trim();
-    }).join(" / ");
-  }
-  const amount = thousands(raw);
-  if (amount) return pricedText(amount, fx, raw);
+  const parts = priceParts(raw);
+  if (parts.length > 1) return parts.map((part) => pricedText(part.amount, fx)).join(" / ");
+  if (parts.length === 1) return pricedText(parts[0].amount, fx);
   return raw || "金额待确认";
 }
 
@@ -89,9 +105,14 @@ function dishPrices(dish, fx) {
     const combo = dish.ordering.combinations.find((item) => row.combination_ids.includes(item.combination_id));
     return { key: row.combination_ids.join("-"), label: row.chinese_label || row.original_label || "价格", text: priceLabel(combo, fx) };
   });
-  if (rendered.every((row) => row.text === "金额待确认")) {
-    const extra = notePrices(dish, fx);
+  const extra = notePrices(dish, fx);
+  if (extra.length > 1 || rendered.every((row) => row.text === "金额待确认" || !/\d/.test(row.text))) {
     if (extra.length) return extra.map((row, index) => ({ key: "note-" + index, ...row }));
+  }
+  const combo = dish.ordering.combinations.find((item) => item.combination_id === dish.ordering.presentation.default_combination_id);
+  const multi = priceParts(combo?.original_price?.raw_text);
+  if (multi.length > 1 && rendered.length === 1) {
+    return multi.map((row, index) => ({ key: "multi-" + index, label: row.label, text: pricedText(row.amount, fx) }));
   }
   return rendered;
 }
@@ -103,6 +124,7 @@ export default function App() {
   const [inviteCode, setInviteCode] = useState("");
   const [inviteError, setInviteError] = useState("");
   const [opening, setOpening] = useState(false);
+  const [openingId, setOpeningId] = useState(null);
   const [mode, setMode] = useState("fast");
   const [model, setModel] = useState("flash");
   const [file, setFile] = useState(null);
@@ -189,6 +211,7 @@ export default function App() {
 
   async function openRecord(id) {
     setOpening(true);
+    setOpeningId(id);
     setError("");
     try {
       const response = await api("/api/menu/history/" + id);
@@ -208,6 +231,7 @@ export default function App() {
       setPicking(null);
     } finally {
       setOpening(false);
+      setOpeningId(null);
     }
   }
 
@@ -341,12 +365,13 @@ export default function App() {
         {records.length === 0 ? <p className="muted">还没有保存过菜单。</p> : null}
         {records.map((record) => (
           <div className="history-row" key={record.id}>
-            <button type="button" onClick={() => openRecord(record.id)}>
+            <button type="button" onClick={() => openRecord(record.id)} aria-busy={openingId === record.id}>
               <img src={media("/api/menu/history/" + record.id + "/thumb")} alt="" />
               <span>
                 <strong>{record.title}</strong>
                 <small>{new Date(record.created_at).toLocaleString("zh-CN", { hour12: false })} · {record.item_count} 道</small>
               </span>
+              {openingId === record.id ? <span className="spinner" aria-hidden="true" /> : null}
             </button>
             <button type="button" className="ghost danger" onClick={() => deleteRecord(record.id)}>删除</button>
           </div>
@@ -424,8 +449,7 @@ export default function App() {
               <h2>{dish.chinese_name || dish.original_name}</h2>
               {dish.chinese_name ? <p className="original">{dish.original_name}</p> : null}
               {dish.explanation ? <p>{dish.explanation}</p> : null}
-              {visibleNote(dish.display_note?.original) ? <p className="note">{visibleNote(dish.display_note.original)}</p> : null}
-              {visibleNote(dish.display_note?.chinese) ? <p className="note">{visibleNote(dish.display_note.chinese)}</p> : null}
+              {dishNotes(dish).map((note) => <p className="note" key={note}>{note}</p>)}
               <ul>
                 {dishPrices(dish, menu.fx).map((row) => (
                   <li key={row.key}>{row.label} · {row.text}</li>

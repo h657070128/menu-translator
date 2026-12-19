@@ -97,16 +97,64 @@ def with_cny_note(text, rates):
         if ALREADY.search(segment):
             parts.append(segment)
             continue
+        if "/" in segment:
+            bits = []
+            for part in segment.split("/"):
+                quote = to_cny(amount_in_text(part), rates)
+                bits.append(f"{part.strip()}（约 {quote} 元）" if quote else part.strip())
+            parts.append(" / ".join(bits))
+            continue
         quote = to_cny(amount_in_text(segment), rates)
         parts.append(f"{segment}（约 {quote} 元）" if quote else segment)
     return " · ".join(parts)
 
 
-def price_item(item, rates):
+def fill_from_evidence(price, combo, evidence):
+    if not price or isinstance(price.get("raw_text"), str) or not isinstance(evidence, list):
+        return price
+    by_id = {entry.get("evidence_id"): entry for entry in evidence}
+    texts = []
+    for evidence_id in combo.get("price_evidence_ids") or combo.get("evidence_ids") or []:
+        entry = by_id.get(evidence_id) or {}
+        if entry.get("kind") == "price" and isinstance(entry.get("original"), str):
+            texts.append(entry["original"].strip())
+    if not texts or not all(amount_in_text(text) for text in texts):
+        return price
+    return {**price, "raw_text": " · ".join(texts)}
+
+
+def note_price_text(item):
+    note = item.get("display_note") or {}
+    for key in ("chinese", "original"):
+        text = note.get(key)
+        if not isinstance(text, str):
+            continue
+        parts = []
+        for segment in re.split(r"\s*[·/]\s*", text):
+            clean = ALREADY.sub("", segment).strip()
+            amount = amount_in_text(clean)
+            if amount and int(amount) >= 1000:
+                parts.append(clean)
+        if parts:
+            return " · ".join(parts)
+    return None
+
+
+def price_item(item, rates, evidence=None):
     ordering = item.get("ordering") or {}
     combinations = []
+    recovered = note_price_text(item)
     for combo in ordering.get("combinations") or []:
-        price, status = enrich_price(combo.get("original_price"), combo.get("price_status"))
+        filled = fill_from_evidence(combo.get("original_price"), combo, evidence)
+        if filled and not filled.get("raw_text") and recovered:
+            filled = {**filled, "raw_text": recovered}
+        price, status = enrich_price(filled, combo.get("price_status"))
+        raw = (price or {}).get("raw_text")
+        if isinstance(raw, str) and (price or {}).get("kind") != "fixed" and (" · " in raw or "/" in raw):
+            annotated = with_cny_note(raw.replace(" / ", " · ").replace("/", " · "), rates)
+            if "/" in raw and " · " not in raw:
+                annotated = annotated.replace(" · ", " / ")
+            price = {**price, "raw_text": annotated, "printed_currency": price.get("printed_currency") or "UZS"}
         if status == "confirmed" and price and price.get("kind") == "fixed":
             quote = to_cny(price.get("amount"), rates) if price.get("printed_currency") == "UZS" else None
             if quote:
@@ -124,5 +172,6 @@ def price_item(item, rates):
 def price_result(result, rates):
     if not result:
         return result
-    items = [price_item(item, rates) for item in result.get("items") or []]
+    evidence = result.get("evidence") or []
+    items = [price_item(item, rates, evidence) for item in result.get("items") or []]
     return {**result, "items": items}

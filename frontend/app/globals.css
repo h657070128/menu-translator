@@ -201,6 +201,11 @@ button:disabled {
   gap: 2px;
 }
 
+.history-row .spinner {
+  margin-left: auto;
+  flex: none;
+}
+
 .history-row img,
 .crop img {
   width: 56px;

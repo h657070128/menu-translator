@@ -1,4 +1,3 @@
-import io
 import json
 import os
 import subprocess
@@ -12,7 +11,7 @@ from rest_framework.decorators import api_view, parser_classes
 from rest_framework.parsers import FormParser, MultiPartParser
 
 from .access import COOKIE, code_matches, request_code, request_invited
-from .crops import crop_jpeg, ensure_crops
+from .crops import cached_crop, ensure_crops, thumbnail_jpeg
 from .fx import latest as latest_fx
 from .models import Recognition
 from .pricing import price_result
@@ -66,9 +65,14 @@ def rates_for(record):
     return rates
 
 
+def cached_image(response):
+    response["Cache-Control"] = "private, max-age=3600"
+    return response
+
+
 def record_payload(record):
     rates = rates_for(record)
-    result = ensure_crops(record)
+    result = record.result or {}
     return {
         "id": record.id,
         "created_at": record.created_at.isoformat(),
@@ -160,21 +164,16 @@ def history_image(request, record_id):
     record = Recognition.objects.filter(pk=record_id).only("image", "image_type").first()
     if record is None or not record.image:
         return HttpResponse(status=404)
-    return HttpResponse(bytes(record.image), content_type=record.image_type or "image/jpeg")
+    return cached_image(HttpResponse(bytes(record.image), content_type=record.image_type or "image/jpeg"))
 
 
 @api_view(["GET"])
 @invited
 def history_thumb(request, record_id):
-    record = Recognition.objects.filter(pk=record_id).only("image").first()
+    record = Recognition.objects.filter(pk=record_id).only("id", "image").first()
     if record is None or not record.image:
         return HttpResponse(status=404)
-    image = Image.open(io.BytesIO(bytes(record.image)))
-    image = image.convert("RGB")
-    image.thumbnail((96, 96))
-    output = io.BytesIO()
-    image.save(output, format="JPEG", quality=70)
-    return HttpResponse(output.getvalue(), content_type="image/jpeg")
+    return cached_image(HttpResponse(thumbnail_jpeg(record), content_type="image/jpeg"))
 
 
 @api_view(["GET"])
@@ -189,8 +188,7 @@ def history_crop(request, record_id, dish_id):
     if not box:
         return HttpResponse(status=404)
     full = request.query_params.get("full") == "1"
-    image = crop_jpeg(bytes(record.image), box, None if full else 240)
-    return HttpResponse(image, content_type="image/jpeg")
+    return cached_image(HttpResponse(cached_crop(record, dish_id, box, full), content_type="image/jpeg"))
 
 
 @api_view(["POST"])
