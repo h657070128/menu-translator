@@ -5,8 +5,8 @@ const { recognize, normalize, visibleResult } = require("./server");
 const { latest, quoteForClient } = require("./fx");
 
 const presets = {
-  fast: { flash: "qwen_flash_off", astra: "astra_high", qwen_max: "qwen_max_low" },
-  detailed: { flash: "qwen_flash_off", astra: "astra_high", qwen_max: "qwen_max_low" },
+  fast: { flash: "qwen_flash_off", sol: "sol_high", luna: "luna_low", qwen_max: "qwen_max_low" },
+  detailed: { flash: "qwen_flash_off", sol: "sol_high", luna: "luna_low", qwen_max: "qwen_max_low" },
 };
 
 function arg(name) {
@@ -26,10 +26,10 @@ async function main() {
   const imageOut = arg("--image-out");
   const preset = presets[mode]?.[model];
   if (!preset || !imagePath || !resultPath || !imageOut) {
-    process.stderr.write("usage: recognize-cli --mode fast|detailed --model flash|astra|qwen_max --image PATH --result PATH --image-out PATH\n");
+    process.stderr.write("usage: recognize-cli --mode fast|detailed --model flash|sol|luna|qwen_max --image PATH --result PATH --image-out PATH\n");
     process.exit(2);
   }
-  const key = preset === "astra_high" ? "OPENAI_API_KEY" : "QWEN_API_KEY";
+  const key = ["sol_high", "luna_low"].includes(preset) ? "OPENAI_API_KEY" : "QWEN_API_KEY";
   if (!process.env[key]) {
     process.stderr.write("PROVIDER_NOT_CONFIGURED\n");
     process.exit(3);

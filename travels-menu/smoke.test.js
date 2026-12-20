@@ -16,7 +16,7 @@ const menu = { currency: "GBP", groups: [{ name: "Grill", zh: "炭烤", price_te
     sizes: [{ text: "Small", zh: "小份", price_text: "£9" }, { text: "Large", zh: "大份", price_text: "£16" }] }] }] };
 
 test("complete prompt bytes match both provider request bodies", () => {
-  for (const [mode, preset] of [["fast", "qwen_flash_off"], ["detailed", "astra_high"], ["detailed-qwen-max", "qwen_max_low"], ["detailed-flash", "qwen_flash_off"]]) {
+  for (const [mode, preset] of [["fast", "qwen_flash_off"], ["detailed", "sol_high"], ["fast-luna", "luna_low"], ["detailed-qwen-max", "qwen_max_low"], ["detailed-flash", "qwen_flash_off"]]) {
     const bundle = Rules.initialFactBundle(preset);
     const body = Provider.requestBody(preset, Buffer.from("fixture"), "", bundle.id);
     const archive = mode === "detailed-flash" ? "fast" : mode;
@@ -58,7 +58,7 @@ test("multipart HTTP and SSE keep the two ordering modes distinct", async () => 
     const base = "http://127.0.0.1:" + server.address().port;
     const png = await sharp({ create: { width: 24, height: 24, channels: 3, background: "#fff" } }).png().toBuffer();
     for (const [mode, model, preset] of [
-      ["fast", "flash", "qwen_flash_off"], ["detailed", "flash", "qwen_flash_off"], ["detailed", "astra", "astra_high"], ["detailed", "qwen_max", "qwen_max_low"]
+      ["fast", "flash", "qwen_flash_off"], ["detailed", "flash", "qwen_flash_off"], ["detailed", "sol", "sol_high"], ["detailed", "luna", "luna_low"], ["detailed", "qwen_max", "qwen_max_low"]
     ]) {
       const form = new FormData();
       form.append("image", new Blob([png], { type: "image/png" }), "fixture.png");
