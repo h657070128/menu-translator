@@ -235,6 +235,20 @@ def history_crop(request, record_id, dish_id):
     return cached_image(HttpResponse(cached_crop(record, dish_id, box, full), content_type="image/jpeg"))
 
 
+def _shrink_image(upload, source):
+    from PIL import ImageOps
+    Image.MAX_IMAGE_PIXELS = 120_000_000
+    img = ImageOps.exif_transpose(Image.open(upload))
+    if img.mode != "RGB":
+        img = img.convert("RGB")
+    img.thumbnail((4096, 4096))
+    for quality in (88, 80, 70, 60):
+        img.save(source, "JPEG", quality=quality)
+        if source.stat().st_size <= 6 * 1024 * 1024:
+            return
+        img.thumbnail((int(img.width * 0.8), int(img.height * 0.8)))
+
+
 @api_view(["POST"])
 @invited
 @parser_classes([MultiPartParser, FormParser])
@@ -252,7 +266,7 @@ def recognize(request):
     if upload is None or upload.size == 0:
         logger.warning("recognize missing upload")
         return JsonResponse({"error": "INVALID_UPLOAD"}, status=400)
-    if upload.size > 8 * 1024 * 1024:
+    if upload.size > 40 * 1024 * 1024:
         logger.warning("recognize image too large bytes=%s", upload.size)
         return JsonResponse({"error": "IMAGE_TOO_LARGE"}, status=413)
 
@@ -278,9 +292,16 @@ def recognize(request):
     rates = latest_fx()
     if rates:
         fx_path.write_text(json.dumps(rates))
-    with source.open("wb") as handle:
-        for chunk in upload.chunks():
-            handle.write(chunk)
+    if upload.size > 6 * 1024 * 1024:
+        try:
+            _shrink_image(upload, source)
+        except Exception:
+            logger.warning("recognize shrink failed")
+            return JsonResponse({"error": "INVALID_IMAGE"}, status=400)
+    else:
+        with source.open("wb") as handle:
+            for chunk in upload.chunks():
+                handle.write(chunk)
 
     def stream():
         try:
