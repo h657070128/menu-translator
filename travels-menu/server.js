@@ -15,7 +15,11 @@ const { createHistory } = require("./history");
 
 const maxBytes = 8 * 1024 * 1024;
 const presets = {
-  fast: { flash: { id: "qwen_flash_off", key: "QWEN_API_KEY" } },
+  fast: {
+    flash: { id: "qwen_flash_off", key: "QWEN_API_KEY" },
+    astra: { id: "astra_high", key: "OPENAI_API_KEY" },
+    qwen_max: { id: "qwen_max_low", key: "QWEN_API_KEY" }
+  },
   detailed: {
     flash: { id: "qwen_flash_off", key: "QWEN_API_KEY" },
     astra: { id: "astra_high", key: "OPENAI_API_KEY" },

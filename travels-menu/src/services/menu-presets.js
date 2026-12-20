@@ -5,7 +5,7 @@ const SYSTEM_PROMPT_VERSION = "menu-system-v2";
 const RELEASE_AUTHORIZATION = "travels-v17-production-except-share-20261113";
 const configurations = [
   ["qwen_max_low", "Qwen 3.8 Max Low", "qwen3.8-max", "dashscope", { reasoning_effort: "low", response_format: { type: "json_object" }, stream: true, stream_options: { include_usage: true } }, false],
-  ["astra_high", "GPT-6 Astra High", "gpt-6-astra", "openai", { reasoning: { effort: "high" }, text: { format: { type: "json_object" } }, stream: true, image_detail: "original" }, false],
+  ["astra_high", "GPT-5.4 High", "gpt-5.4", "openai", { reasoning: { effort: "high" }, text: { format: { type: "json_object" } }, stream: true, image_detail: "original" }, false],
   ["terra_off", "GPT-6.1 Terra Off", "gpt-6.1-terra", "openai", { reasoning: { effort: "none" }, text: { format: { type: "json_object" } }, stream: true, image_detail: "original" }, false],
   ["qwen_flash_off", "Qwen 3.8 Flash Off", "qwen3.8-flash", "dashscope", { reasoning_effort: "none", response_format: { type: "json_object" }, stream: true, stream_options: { include_usage: true } }, true],
   ["deepseek_flash_off", "DeepSeek Flash Off", "deepseek-flash", "deepseek", { thinking: { type: "disabled" }, response_format: { type: "json_object" }, stream: true, stream_options: { include_usage: true } }, true],

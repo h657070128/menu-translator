@@ -5,7 +5,7 @@ const { recognize, normalize, visibleResult } = require("./server");
 const { latest, quoteForClient } = require("./fx");
 
 const presets = {
-  fast: { flash: "qwen_flash_off" },
+  fast: { flash: "qwen_flash_off", astra: "astra_high", qwen_max: "qwen_max_low" },
   detailed: { flash: "qwen_flash_off", astra: "astra_high", qwen_max: "qwen_max_low" },
 };
 

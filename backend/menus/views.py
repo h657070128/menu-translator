@@ -20,7 +20,7 @@ from .titles import display_title, restaurant_name
 logger = logging.getLogger(__name__)
 
 PRESETS = {
-    "fast": {"flash": "qwen_flash_off"},
+    "fast": {"flash": "qwen_flash_off", "astra": "astra_high", "qwen_max": "qwen_max_low"},
     "detailed": {"flash": "qwen_flash_off", "astra": "astra_high", "qwen_max": "qwen_max_low"},
 }
 DEFAULT_MODEL = {"fast": "flash", "detailed": "flash"}
