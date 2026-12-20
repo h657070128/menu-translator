@@ -14,9 +14,8 @@ from .access import COOKIE, code_matches, request_code, request_invited
 from .crops import cached_crop, ensure_crops, thumbnail_jpeg
 from .fx import latest as latest_fx
 from .models import Recognition
-from .place import reverse_place
 from .pricing import price_result
-from .titles import display_title, needs_place, restaurant_name
+from .titles import display_title, restaurant_name
 
 logger = logging.getLogger(__name__)
 
@@ -74,10 +73,10 @@ def record_payload(record):
         "status": record.status,
         "call_id": record.call_id,
         "title": display_title(record),
-        "needs_place": needs_place(record),
         "item_count": record.item_count,
         "fx": rates,
         "result": price_result(result, rates),
+        "basket": record.basket if isinstance(record.basket, list) else [],
     }
 
 
@@ -136,7 +135,6 @@ def history_list(request):
                 "status": row.status,
                 "call_id": row.call_id,
                 "title": display_title(row),
-                "needs_place": needs_place(row),
                 "item_count": row.item_count,
             }
             for row in rows
@@ -158,38 +156,60 @@ def history_detail(request, record_id):
         record.delete()
         logger.info("history deleted record=%s", record_id)
         return JsonResponse({"deleted": True})
-    logger.info("history open record=%s title=%s", record_id, display_title(record))
+    logger.info("history open record=%s title=%s mode=%s basket=%s", record_id, display_title(record), record.mode, len(record.basket or []))
     return JsonResponse(record_payload(record))
 
 
-@api_view(["POST"])
+def clean_basket(raw):
+    if not isinstance(raw, list):
+        return None
+    lines = []
+    for item in raw[:200]:
+        if not isinstance(item, dict):
+            continue
+        dish_id = str(item.get("dishId") or "").strip()
+        key = str(item.get("key") or "").strip()
+        try:
+            qty = int(item.get("qty"))
+        except (TypeError, ValueError):
+            continue
+        if not dish_id or not key or qty < 1 or qty > 99:
+            continue
+        line = {
+            "key": key[:200],
+            "dishId": dish_id[:128],
+            "combinationId": item.get("combinationId"),
+            "qty": qty,
+        }
+        variant = item.get("variant")
+        if isinstance(variant, dict):
+            line["variant"] = {
+                "id": str(variant.get("id") or "")[:64],
+                "label": str(variant.get("label") or "")[:255],
+                "originalLabel": str(variant.get("originalLabel") or "")[:255],
+                "amount": variant.get("amount"),
+                "cny": variant.get("cny"),
+                "text": str(variant.get("text") or "")[:255],
+            }
+        lines.append(line)
+    return lines
+
+
+@api_view(["PUT"])
 @invited
-def history_place(request, record_id):
+def history_basket(request, record_id):
     record = Recognition.objects.filter(pk=record_id).first()
     if record is None:
-        logger.warning("place missing record=%s", record_id)
+        logger.warning("basket missing record=%s", record_id)
         return JsonResponse({"error": "NOT_FOUND"}, status=404)
-    if restaurant_name(record.result):
-        logger.info("place skipped record=%s already has restaurant name", record_id)
-        return JsonResponse({"title": display_title(record), "needs_place": False})
-    try:
-        lat = float(request.data.get("lat"))
-        lng = float(request.data.get("lng"))
-    except (TypeError, ValueError):
-        logger.warning("place invalid coordinates record=%s", record_id)
-        return JsonResponse({"error": "INVALID_PLACE"}, status=400)
-    try:
-        name = reverse_place(lat, lng)
-    except Exception:
-        logger.exception("place reverse failed record=%s", record_id)
-        return JsonResponse({"error": "PLACE_UNAVAILABLE"}, status=503)
-    if not name:
-        logger.warning("place unresolved record=%s", record_id)
-        return JsonResponse({"error": "PLACE_UNAVAILABLE"}, status=503)
-    record.title = name
-    record.save(update_fields=["title"])
-    logger.info("place saved record=%s title=%s", record_id, name)
-    return JsonResponse({"title": name, "needs_place": False})
+    lines = clean_basket(request.data.get("lines"))
+    if lines is None:
+        logger.warning("basket invalid record=%s", record_id)
+        return JsonResponse({"error": "INVALID_BASKET"}, status=400)
+    record.basket = lines
+    record.save(update_fields=["basket"])
+    logger.info("basket saved record=%s lines=%s", record_id, len(lines))
+    return JsonResponse({"basket": lines})
 
 
 @api_view(["GET"])

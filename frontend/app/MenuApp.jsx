@@ -174,10 +174,11 @@ export default function App() {
   const [zoom, setZoom] = useState(null);
   const [toast, setToast] = useState("");
   const [basketOpen, setBasketOpen] = useState(false);
-  const [placeAsk, setPlaceAsk] = useState(null);
+  const [historyLoading, setHistoryLoading] = useState(true);
   const preview = useMemo(() => (file ? URL.createObjectURL(file) : ""), [file]);
   const abortRef = useRef(null);
   const basketCall = useRef(null);
+  const basketReady = useRef(false);
   const fileInput = useRef(null);
   const shownImage = historyImage || preview;
   const inviteQuery = inviteCode ? "invite=" + encodeURIComponent(inviteCode) : "";
@@ -223,18 +224,34 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [toast]);
   useEffect(() => { if (!cartCount) setBasketOpen(false); }, [cartCount]);
+  useEffect(() => {
+    if (!openId || !basketReady.current) return undefined;
+    const timer = setTimeout(() => {
+      api("/api/menu/history/" + openId + "/basket", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ lines }),
+      }).catch(() => {});
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [lines, openId, inviteCode]);
 
   async function refreshHistory(nextPage = 1) {
-    const response = await api("/api/menu/history?page=" + nextPage);
-    if (response.status === 401) {
-      setUnlocked(false);
-      return null;
+    setHistoryLoading(true);
+    try {
+      const response = await api("/api/menu/history?page=" + nextPage);
+      if (response.status === 401) {
+        setUnlocked(false);
+        return null;
+      }
+      const data = await response.json().catch(() => ({}));
+      setRecords(data.records || []);
+      setPage(data.page || nextPage);
+      setTotal(data.total || 0);
+      return data;
+    } finally {
+      setHistoryLoading(false);
     }
-    const data = await response.json().catch(() => ({}));
-    setRecords(data.records || []);
-    setPage(data.page || nextPage);
-    setTotal(data.total || 0);
-    return data;
   }
 
   async function unlock(event) {
@@ -267,6 +284,7 @@ export default function App() {
       }
       if (!response.ok) return;
       const record = await response.json();
+      basketReady.current = false;
       setOpenId(id);
       setCropId(record.mode === "detailed" ? id : null);
       setShowCrops(record.mode === "detailed");
@@ -274,10 +292,10 @@ export default function App() {
       setHistoryImage("/api/menu/history/" + id + "/image");
       setFile(null);
       if (fileInput.current) fileInput.current.value = "";
-      setLines([]);
+      setLines(Array.isArray(record.basket) ? record.basket : []);
       setPicking(null);
       setBasketOpen(false);
-      if (record.needs_place) askPlace(id);
+      basketReady.current = true;
     } finally {
       setOpening(false);
       setOpeningId(null);
@@ -289,6 +307,7 @@ export default function App() {
     setFile(next);
     if (!next) return;
     abortRef.current?.abort();
+    basketReady.current = false;
     setOpenId(null);
     setCropId(null);
     setShowCrops(false);
@@ -316,6 +335,7 @@ export default function App() {
     setLines([]);
     setPicking(null);
     basketCall.current = null;
+    basketReady.current = false;
     setOpenId(null);
     setCropId(null);
     setShowCrops(false);
@@ -342,7 +362,7 @@ export default function App() {
         setCropId(saved.mode === "detailed" ? saved.id : null);
         setShowCrops(saved.mode === "detailed");
         setOpenId(saved.id);
-        if (saved.needs_place) askPlace(saved.id);
+        basketReady.current = true;
       }
     } catch (err) {
       if (err.name === "AbortError") return;
@@ -358,6 +378,7 @@ export default function App() {
     const response = await api("/api/menu/history/" + id, { method: "DELETE" });
     if (!response.ok) return;
     if (openId === id) {
+      basketReady.current = false;
       setOpenId(null);
       setCropId(null);
       setShowCrops(false);
@@ -389,32 +410,8 @@ export default function App() {
     setToast("添加成功");
   }
 
-  function askPlace(id) {
-    if (sessionStorage.getItem("menu_place_skip_" + id)) return;
-    setPlaceAsk(id);
-  }
-
-  async function usePlace() {
-    const id = placeAsk;
-    if (!id || !navigator.geolocation) {
-      setPlaceAsk(null);
-      return;
-    }
-    navigator.geolocation.getCurrentPosition(async (position) => {
-      const response = await api("/api/menu/history/" + id + "/place", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ lat: position.coords.latitude, lng: position.coords.longitude }),
-      });
-      if (response.ok) refreshHistory(page);
-      setPlaceAsk(null);
-    }, () => {
-      sessionStorage.setItem("menu_place_skip_" + id, "1");
-      setPlaceAsk(null);
-    });
-  }
-
   const described = describeLines(lines, menu?.items || []);
+  const dishQty = (dishId) => lines.filter((line) => line.dishId === dishId).reduce((sum, line) => sum + line.qty, 0);
   const totals = subtotals(described);
   const yuan = cnySubtotal(described);
   const pending = described.filter((line) => !line.payable);
@@ -450,20 +447,31 @@ export default function App() {
       <section className="panel history">
         <div className="panel-head">
           <h2>识别记录</h2>
-          <span>{total} 条</span>
+          <span>{historyLoading ? "" : total + " 条"}</span>
         </div>
-        {records.length === 0 ? <p className="muted">还没有保存过菜单。</p> : null}
+        {historyLoading ? (
+          <p className="status busy" role="status">
+            <span className="spinner" aria-hidden="true" />
+            正在加载识别记录
+          </p>
+        ) : null}
+        {!historyLoading && records.length === 0 ? <p className="muted">还没有保存过菜单。</p> : null}
         {records.map((record) => (
           <div className="history-row" key={record.id}>
             <button type="button" onClick={() => openRecord(record.id)} aria-busy={openingId === record.id}>
               <img src={media("/api/menu/history/" + record.id + "/thumb")} alt="" />
               <span>
-                <strong>{record.title}</strong>
+                <strong>
+                  {record.title}
+                  <em className={"mode-tag " + (record.mode === "detailed" ? "detailed" : "fast")}>
+                    {record.mode === "detailed" ? "精细" : "快速"}
+                  </em>
+                </strong>
                 <small>{new Date(record.created_at).toLocaleString("zh-CN", { hour12: false })} · {record.item_count} 道</small>
               </span>
               {openingId === record.id ? <span className="spinner" aria-hidden="true" /> : null}
             </button>
-            <button type="button" className="ghost danger" onClick={() => deleteRecord(record.id)}>删除</button>
+            <button type="button" className="ghost danger delete" onClick={() => deleteRecord(record.id)}>删除</button>
           </div>
         ))}
         {total > 0 ? (
@@ -549,7 +557,10 @@ export default function App() {
                 ))}
               </ul>
             </div>
-            <button type="button" className="add" onClick={() => addDish(dish)}>加一份</button>
+            <button type="button" className="add" onClick={() => addDish(dish)}>
+              加一份
+              {dishQty(dish.dish_id) ? <b>{dishQty(dish.dish_id)}</b> : null}
+            </button>
           </article>
         ))}
       </section>
@@ -611,14 +622,6 @@ export default function App() {
         </form>
       ) : null}
 
-      {placeAsk ? (
-        <div className="place-ask panel">
-          <p>这张菜单上没有餐厅名字，要用当前位置作为记录标题吗？</p>
-          <button type="button" onClick={usePlace}>使用定位</button>
-          <button type="button" className="ghost" onClick={() => { sessionStorage.setItem("menu_place_skip_" + placeAsk, "1"); setPlaceAsk(null); }}>不用</button>
-        </div>
-      ) : null}
-
       {described.length ? (
         <button type="button" className="cart-fab" onClick={() => setBasketOpen(true)} aria-label="打开购物篮">
           <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
@@ -642,8 +645,8 @@ export default function App() {
                 <p key={line.key}>
                   {line.name} {line.label} × {line.qty} · {line.payable ? `${line.amount} ${line.currency}${line.cny ? ` · 约 ${line.cny} 元` : ""}` : line.raw || "金额待确认"}
                   {line.available ? "" : " · 这个组合已失效"}
-                  <button type="button" className="ghost" onClick={() => dish && setLines((current) => changeQty(current, dish, combo, -1, line.variant))}>减</button>
-                  <button type="button" className="ghost" disabled={!line.available} onClick={() => dish && setLines((current) => changeQty(current, dish, combo, 1, line.variant))}>加</button>
+                  <button type="button" className="qty minus" aria-label="减" onClick={() => dish && setLines((current) => changeQty(current, dish, combo, -1, line.variant))}>−</button>
+                  <button type="button" className="qty plus" aria-label="加" disabled={!line.available} onClick={() => dish && setLines((current) => changeQty(current, dish, combo, 1, line.variant))}>+</button>
                 </p>
               );
             })}

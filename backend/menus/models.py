@@ -20,6 +20,7 @@ class Recognition(models.Model):
     item_count = models.PositiveIntegerField(default=0)
     fx = models.JSONField(null=True, blank=True)
     result = models.JSONField()
+    basket = models.JSONField(default=list, blank=True)
     image = models.BinaryField(null=True, blank=True)
     image_type = models.CharField(max_length=64, default="image/jpeg")
 
