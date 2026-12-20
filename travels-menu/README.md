@@ -4,7 +4,7 @@
 
 目标：让 Yiling Cursor 在独立的 React 网页中复用 Travels 已发布版的识别提示词、模型请求、菜单解析、价格判断和点菜选项规则。
 
-结论：ZIP 内含两套完整系统提示词、Build 41 对应的菜单规则源码、能本地启动的单图后端和浏览器接入模块。两档共开放三个模型，精细档可选 GPT-6 Astra 或 Qwen 4 Max。网页接入直接调用这些文件。两档都要做，快速档按菜直接加购，精细档支持选规格和口味。乌兹别克斯坦价格仍需增加并验证 UZS 规则。
+结论：ZIP 内含两套完整系统提示词、Build 41 对应的菜单规则源码、能本地启动的单图后端和浏览器接入模块。两档共开放三个模型，精细档可选 GPT-6.2 Sol 或 Qwen 4 Max。网页接入直接调用这些文件。两档都要做，快速档按菜直接加购，精细档支持选规格和口味。乌兹别克斯坦价格仍需增加并验证 UZS 规则。
 
 ## 1. 最快接入
 
@@ -18,7 +18,7 @@
 
 | 项目 | 快速档 `fast` | 精细档 `detailed` |
 | --- | --- | --- |
-| 源预设 / 模型 | `qwen_flash_off` / 百炼 `qwen3.8-flash` | `astra_high` / OpenAI `gpt-6-astra` |
+| 源预设 / 模型 | `qwen_flash_off` / 百炼 `qwen3.8-flash` | `astra_high` / OpenAI `gpt-6.2-sol` |
 | 请求 | Chat Completions HTTP 流，`reasoning_effort: none`，快速档专用 JSON Schema，`max_tokens: 32768` | Responses HTTP 流，`reasoning.effort: high`，JSON object，`max_output_tokens: 32768`，`service_tier: default`，`store: false` |
 | 图像 | JPEG Base64 data URL 放进用户消息的 `image_url.url` | 同样的 data URL 放到 `input_image.image_url`，`detail: original` |
 | 输出 | 中文名、原文名、简介、翻译备注和价签。规格异价以文字展示，每菜一个加购目标 | 同样展示双语信息。可证实的规格与口味成为选项，按选中组合计价 |

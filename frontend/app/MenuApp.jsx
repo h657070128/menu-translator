@@ -9,10 +9,16 @@ const MODES = [
   { id: "detailed", label: "精细" },
 ];
 const MODELS = {
-  fast: [{ id: "flash", label: "Qwen Flash" }],
+  fast: [
+    { id: "flash", label: "Qwen Flash" },
+    { id: "sol", label: "GPT-6.2 Sol" },
+    { id: "luna", label: "GPT-6 Luna" },
+    { id: "qwen_max", label: "Qwen Max" },
+  ],
   detailed: [
     { id: "flash", label: "Qwen Flash" },
-    { id: "astra", label: "GPT-6 Astra" },
+    { id: "sol", label: "GPT-6.2 Sol" },
+    { id: "luna", label: "GPT-6 Luna" },
     { id: "qwen_max", label: "Qwen Max" },
   ],
 };

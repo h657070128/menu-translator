@@ -8,7 +8,7 @@ const TAX_HEADER = "X-Travels-Menu-Tax";
 const NOTES_PROMPT_VERSION = "menu-system-v2-tax-notes";
 const NOTE_KEY = "chinese_spec_text";
 const TAX_BASES = ["before", "after", "unknown"];
-const PRESETS = ["qwen_max_low", "qwen_flash_off", "deepseek_flash_off", "astra_high", "terra_off"];
+const PRESETS = ["qwen_max_low", "qwen_flash_off", "deepseek_flash_off", "astra_high", "terra_off", "sol_high", "luna_low"];
 const own = (v, k) => Object.hasOwn(v, k);
 const bad = () => C.fail("INVALID_PAYLOAD");
 function shape(v, keys) {

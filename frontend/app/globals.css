@@ -196,7 +196,7 @@ button:disabled {
   border-radius: 16px;
 }
 
-.history-row > button:first-child span {
+.history-row > button:first-child > span:not(.spinner) {
   display: grid;
   gap: 2px;
   min-width: 0;

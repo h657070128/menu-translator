@@ -176,6 +176,8 @@ function tierBundle(base, reader, preset, model, request) {
 const qualifiedTiers = new Map([
   tierBundle(quickFacts, "quick", "deepseek_flash_off", "deepseek-flash", {max_tokens: 12000}),
   tierBundle(quickFacts, "quick", "terra_off", "gpt-6.1-terra", {image_detail: "high", max_output_tokens: 12000, service_tier: "default"}),
+  tierBundle(astraFacts, "advanced", "sol_high", "gpt-6.2-sol", {image_detail: "original", max_output_tokens: 32768, service_tier: "default"}),
+  tierBundle(astraFacts, "advanced", "luna_low", "gpt-6-luna", {image_detail: "original", max_output_tokens: 32768, service_tier: "default"}),
   tierBundle(astraFacts, "advanced", "qwen_max_low", "qwen4-max", {max_completion_tokens: 16384}),
 ].map(bundle => [bundle.manifest.request.preset, bundle]));
 const tierIDs = new Set([...qualifiedTiers.values()].map(bundle => bundle.id));

@@ -20,8 +20,8 @@ from .titles import display_title, restaurant_name
 logger = logging.getLogger(__name__)
 
 PRESETS = {
-    "fast": {"flash": "qwen_flash_off"},
-    "detailed": {"flash": "qwen_flash_off", "astra": "astra_high", "qwen_max": "qwen_max_low"},
+    "fast": {"flash": "qwen_flash_off", "sol": "sol_high", "luna": "luna_low", "qwen_max": "qwen_max_low"},
+    "detailed": {"flash": "qwen_flash_off", "sol": "sol_high", "luna": "luna_low", "qwen_max": "qwen_max_low"},
 }
 DEFAULT_MODEL = {"fast": "flash", "detailed": "flash"}
 PAGE_SIZE = 10
@@ -292,7 +292,7 @@ def recognize(request):
 
     recognizer = Path(os.environ["RECOGNIZER_DIR"])
     node = os.environ.get("NODE_BIN", "node")
-    key_name = "OPENAI_API_KEY" if PRESETS[mode][model] == "astra_high" else "QWEN_API_KEY"
+    key_name = "OPENAI_API_KEY" if PRESETS[mode][model] in ("sol_high", "luna_low") else "QWEN_API_KEY"
     if not _provider_configured(recognizer, key_name):
         logger.warning("recognize provider missing model=%s", model)
         return JsonResponse({"error": "PROVIDER_NOT_CONFIGURED"}, status=503)
