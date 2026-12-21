@@ -22,6 +22,7 @@ const MODELS = {
     { id: "qwen_max", label: "Qwen Max" },
   ],
 };
+const MODEL_LABELS = Object.fromEntries(MODELS.fast.map((m) => [m.id, m.label]));
 const STATUS = {
   waiting: "正在上传",
   reading: "正在识别",
@@ -472,6 +473,7 @@ export default function App() {
                   <em className={"mode-tag " + (record.mode === "detailed" ? "detailed" : "fast")}>
                     {record.mode === "detailed" ? "精细" : "快速"}
                   </em>
+                  <em className="mode-tag model">{MODEL_LABELS[record.model_name] || record.model_name}</em>
                 </strong>
                 <small>{new Date(record.created_at).toLocaleString("zh-CN", { hour12: false })} · {record.item_count} 道</small>
               </span>
