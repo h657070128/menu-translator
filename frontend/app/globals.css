@@ -226,6 +226,11 @@ button:disabled {
   color: #2f6b3a;
 }
 
+.mode-tag.model {
+  background: #e4e9f2;
+  color: #35507a;
+}
+
 .history-row .delete {
   flex: none;
   width: 36px;
