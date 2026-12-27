@@ -12,6 +12,7 @@ urlpatterns = [
     path("history/<int:record_id>/thumb", views.history_thumb),
     path("history/<int:record_id>/crop/<str:dish_id>", views.history_crop),
     path("recognize", views.recognize),
+    path("tour/place", guide_views.tour_place),
     path("tour", guide_views.tour_create),
     path("tour/history", guide_views.tour_list),
     path("tour/history/<int:record_id>", guide_views.tour_detail),

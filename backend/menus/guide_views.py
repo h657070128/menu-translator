@@ -8,6 +8,7 @@ from rest_framework.decorators import api_view, parser_classes
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 
 from .guide import jpeg_bytes, speak, tour_followup, tour_story, translate_audio, translate_image, translate_text
+from .place import reverse_place_label
 from .models import TourStory, TranslateTurn
 from .qwen import AUDIO_MODELS, FLASH, OMNI, TTS_MODEL, VISION_MODELS, resolve_model
 from .views import invited
@@ -101,6 +102,28 @@ def provider_error(exc):
         return JsonResponse({"error": "PROVIDER_NOT_CONFIGURED"}, status=503)
     logger.exception("guide provider failed")
     return JsonResponse({"error": "PROVIDER_FAILED"}, status=502)
+
+
+@api_view(["GET"])
+@invited
+def tour_place(request):
+    if not tour_enabled():
+        return JsonResponse({"error": "FEATURE_DISABLED"}, status=404)
+    try:
+        lat = float(request.query_params.get("lat"))
+        lng = float(request.query_params.get("lng"))
+    except (TypeError, ValueError):
+        return JsonResponse({"error": "INVALID_LOCATION"}, status=400)
+    if not (-90 <= lat <= 90 and -180 <= lng <= 180):
+        return JsonResponse({"error": "INVALID_LOCATION"}, status=400)
+    place = None
+    try:
+        place = reverse_place_label(lat, lng)
+    except Exception:
+        logger.exception("tour place lookup failed")
+    if not place:
+        place = f"{lat:.5f}, {lng:.5f}"
+    return JsonResponse({"place": place, "lat": lat, "lng": lng})
 
 
 @api_view(["POST"])

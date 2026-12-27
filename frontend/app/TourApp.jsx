@@ -6,7 +6,7 @@ import { VISION_MODELS, modelLabel } from "../lib/models.mjs";
 
 export default function TourApp({ inviteCode }) {
   const [file, setFile] = useState(null);
-  const [note, setNote] = useState("");
+  const [note, setNote] = useState(() => (typeof window === "undefined" ? "" : sessionStorage.getItem("tour_note") || ""));
   const [story, setStory] = useState(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -20,6 +20,7 @@ export default function TourApp({ inviteCode }) {
   const [total, setTotal] = useState(0);
   const [historyLoading, setHistoryLoading] = useState(true);
   const [historyImage, setHistoryImage] = useState("");
+  const [locating, setLocating] = useState(false);
   const preview = useMemo(() => (file ? URL.createObjectURL(file) : ""), [file]);
   const fileInput = useRef(null);
   const shown = historyImage || preview;
@@ -39,6 +40,9 @@ export default function TourApp({ inviteCode }) {
   useEffect(() => () => preview && URL.revokeObjectURL(preview), [preview]);
   useEffect(() => { refreshHistory(); }, [inviteCode]);
   useEffect(() => () => stopSpeech(), []);
+  useEffect(() => {
+    sessionStorage.setItem("tour_note", note);
+  }, [note]);
 
   async function refreshHistory(nextPage = 1) {
     setHistoryLoading(true);
@@ -129,6 +133,37 @@ export default function TourApp({ inviteCode }) {
     setSpeaking("");
   }
 
+  async function fillLocation() {
+    setLocating(true);
+    setError("");
+    try {
+      if (!navigator.geolocation) throw new Error("NO_GEO");
+      const position = await new Promise((resolve, reject) => {
+        navigator.geolocation.getCurrentPosition(resolve, reject, {
+          enableHighAccuracy: true,
+          timeout: 12000,
+          maximumAge: 30000,
+        });
+      });
+      const lat = position.coords.latitude;
+      const lng = position.coords.longitude;
+      const response = await api("/api/menu/tour/place?lat=" + encodeURIComponent(lat) + "&lng=" + encodeURIComponent(lng));
+      const data = await response.json().catch(() => ({}));
+      const place = response.ok && data.place ? data.place : lat.toFixed(5) + ", " + lng.toFixed(5);
+      const line = "我现在的位置：" + place;
+      setNote((current) => {
+        const text = current.trim();
+        if (!text) return line;
+        if (text.includes(line) || text.includes(place)) return current;
+        return text + "\n" + line;
+      });
+    } catch {
+      setError("没有拿到位置，请允许浏览器使用定位");
+    } finally {
+      setLocating(false);
+    }
+  }
+
   async function speak(text, key) {
     if (!text) return;
     if (speaking === key) {
@@ -196,6 +231,9 @@ export default function TourApp({ inviteCode }) {
           <span>建筑、英文或乌兹别克文说明、文物都可以</span>
         </label>
         {shown ? <img className="photo-preview" src={shown} alt="景点照片" /> : null}
+        <button type="button" className="ghost locate" onClick={fillLocation} disabled={locating || busy}>
+          {locating ? "正在获取位置…" : "获取当前位置"}
+        </button>
         <label>
           想补充的话（可不填）
           <textarea value={note} onChange={(event) => setNote(event.target.value)} rows={3} placeholder="例如：这是撒马尔罕的哪一座建筑？" />
