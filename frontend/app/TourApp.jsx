@@ -186,13 +186,13 @@ export default function TourApp({ inviteCode }) {
           </select>
         </label>
         <label className="picker">
-          <input ref={fileInput} type="file" accept="image/*" capture="environment" onChange={(event) => {
+          <input ref={fileInput} type="file" accept="image/*" onChange={(event) => {
             const next = event.target.files?.[0] || null;
             setFile(next);
             setHistoryImage("");
             setStory(null);
           }} />
-          <strong>拍一张景点照片</strong>
+          <strong>拍照或从相册选择</strong>
           <span>建筑、英文或乌兹别克文说明、文物都可以</span>
         </label>
         {shown ? <img className="photo-preview" src={shown} alt="景点照片" /> : null}
