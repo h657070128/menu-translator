@@ -8,24 +8,43 @@ from pathlib import Path
 
 from PIL import Image
 
+from .http import urlopen
+
 logger = logging.getLogger(__name__)
 ENDPOINT = "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions"
 MODEL = "qwen3.8-flash"
 
 
-def qwen_key():
-    key = os.environ.get("QWEN_API_KEY") or os.environ.get("DASHSCOPE_API_KEY")
-    if key:
-        return key
+def _env_key(*names):
+    for name in names:
+        key = os.environ.get(name)
+        if key:
+            return key
     env_file = Path(os.environ.get("RECOGNIZER_DIR", "")) / ".env"
     if not env_file.exists():
         return ""
+    prefixes = tuple(name + "=" for name in names)
     for line in env_file.read_text().splitlines():
-        if line.startswith("QWEN_API_KEY=") or line.startswith("DASHSCOPE_API_KEY="):
+        if line.startswith(prefixes):
             value = line.split("=", 1)[1].strip()
             if value:
                 return value
     return ""
+
+
+def qwen_key():
+    return _env_key("QWEN_API_KEY", "DASHSCOPE_API_KEY")
+
+
+def openai_key():
+    env_file = Path(os.environ.get("RECOGNIZER_DIR", "")) / ".env"
+    if env_file.exists():
+        for line in env_file.read_text().splitlines():
+            if line.startswith("OPENAI_API_KEY="):
+                value = line.split("=", 1)[1].strip()
+                if value:
+                    return value
+    return os.environ.get("OPENAI_API_KEY") or ""
 
 
 def locate_image(image_bytes):
@@ -70,7 +89,7 @@ def locate_dishes(image_bytes, dishes):
         headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"},
         method="POST",
     )
-    with urllib.request.urlopen(request, timeout=60) as response:
+    with urlopen(request, timeout=60, direct=True) as response:
         payload = json.load(response)
     text = payload["choices"][0]["message"]["content"]
     data = json.loads(text)

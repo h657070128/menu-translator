@@ -1,5 +1,5 @@
-import MenuApp from "./MenuApp";
+import AppShell from "./AppShell";
 
 export default function Page() {
-  return <MenuApp />;
+  return <AppShell />;
 }

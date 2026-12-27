@@ -5,6 +5,7 @@ import tempfile
 from pathlib import Path
 import logging
 
+from django.conf import settings
 from django.http import HttpResponse, JsonResponse, StreamingHttpResponse
 from PIL import Image
 from rest_framework.decorators import api_view, parser_classes
@@ -95,7 +96,7 @@ def session(request):
     code = request_code(request)
     if code_matches(code):
         logger.info("session accepted")
-        return JsonResponse({"ok": True, "code": code})
+        return JsonResponse({"ok": True, "code": code, "features": {"tour": settings.FEATURE_TOUR_UZ}})
     logger.info("session missing invite")
     return JsonResponse({"ok": False})
 
@@ -107,7 +108,7 @@ def invite(request):
         logger.warning("invite invalid")
         return JsonResponse({"error": "INVALID_INVITE"}, status=403)
     logger.info("invite accepted")
-    response = JsonResponse({"ok": True})
+    response = JsonResponse({"ok": True, "features": {"tour": settings.FEATURE_TOUR_UZ}})
     response.set_cookie(COOKIE, code, httponly=True, samesite="Lax", max_age=60 * 60 * 24 * 30)
     return response
 

@@ -25,6 +25,98 @@ main {
   padding: 36px 20px 72px;
 }
 
+.shell main { padding-top: 8px; }
+
+.app-head {
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 36px 20px 0;
+}
+
+.app-head p:last-child {
+  margin-top: 10px;
+  color: var(--muted);
+  line-height: 1.6;
+}
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+  margin: 10px 0 0;
+}
+
+.tab {
+  flex: none;
+  padding: 0 0 6px;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-display), "Songti SC", serif;
+  font-size: 32px;
+  font-weight: 560;
+  line-height: 1.1;
+  border-bottom: 2px solid transparent;
+}
+
+.tab.on {
+  background: transparent;
+  color: var(--ink);
+  border-bottom-color: var(--accent);
+}
+
+textarea {
+  width: 100%;
+  margin-top: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  font: inherit;
+  resize: vertical;
+}
+
+.photo-preview {
+  margin-top: 12px;
+  border-radius: 16px;
+}
+
+.story-text {
+  white-space: pre-wrap;
+  line-height: 1.8;
+  font-size: 17px;
+}
+
+.listen-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.listen.on {
+  background: var(--ink);
+}
+
+.turn {
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+
+.turn p { margin: 4px 0; }
+
+.followup,
+.turn {
+  display: block;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.story form {
+  margin-top: 16px;
+}
+
 .gate {
   min-height: 100vh;
   display: grid;
@@ -284,7 +376,7 @@ button:disabled {
 
 .dishes { display: grid; gap: 12px; }
 
-article {
+.dishes article {
   display: grid;
   grid-template-columns: 88px 1fr auto;
   gap: 14px;
@@ -295,7 +387,7 @@ article {
   border-radius: 20px;
 }
 
-article.no-crop {
+.dishes article.no-crop {
   grid-template-columns: 1fr auto;
 }
 
@@ -493,7 +585,8 @@ fieldset { border: 0; padding: 0; margin: 8px 0; }
 
 @media (max-width: 640px) {
   h1 { font-size: 38px; }
-  article { grid-template-columns: 72px 1fr; }
-  .add { grid-column: 2; justify-self: start; }
+  .tab { font-size: 24px; }
+  .dishes article { grid-template-columns: 72px 1fr; }
+  .dishes .add { grid-column: 2; justify-self: start; }
   .crop img, .crop.placeholder { width: 72px; height: 72px; }
 }

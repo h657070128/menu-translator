@@ -1,7 +1,8 @@
 import json
 import logging
 import time
-import urllib.request
+
+from .http import urlopen
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +28,7 @@ def latest():
 
 
 def _from_er_api():
-    with urllib.request.urlopen("https://open.er-api.com/v6/latest/CNY", timeout=8) as response:
+    with urlopen("https://open.er-api.com/v6/latest/CNY", timeout=8) as response:
         data = json.load(response)
     rates = data.get("rates") or {}
     if data.get("result") != "success" or not rates.get("UZS"):
@@ -41,7 +42,7 @@ def _from_er_api():
 
 def _from_currency_api():
     url = "https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/cny.min.json"
-    with urllib.request.urlopen(url, timeout=8) as response:
+    with urlopen(url, timeout=8) as response:
         data = json.load(response)
     per_cny = data.get("cny") or {}
     if not per_cny.get("uzs"):

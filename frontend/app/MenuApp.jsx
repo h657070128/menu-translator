@@ -155,7 +155,7 @@ function dishPrices(dish, fx) {
   return rendered;
 }
 
-export default function App() {
+export default function App({ givenInvite = "", embedded = false }) {
   const [ready, setReady] = useState(false);
   const [unlocked, setUnlocked] = useState(false);
   const [invite, setInvite] = useState("");
@@ -204,6 +204,12 @@ export default function App() {
 
   useEffect(() => () => preview && URL.revokeObjectURL(preview), [preview]);
   useEffect(() => {
+    if (givenInvite) {
+      setInviteCode(givenInvite);
+      setUnlocked(true);
+      setReady(true);
+      return;
+    }
     const saved = sessionStorage.getItem("menu_invite") || "";
     fetch("/api/menu/session", { headers: saved ? { "X-Invite-Code": saved } : {} }).then((response) => response.json()).then((data) => {
       if (data.ok && data.code) {
@@ -213,7 +219,7 @@ export default function App() {
       }
       setReady(true);
     }).catch(() => setReady(true));
-  }, []);
+  }, [givenInvite]);
   useEffect(() => { if (unlocked && inviteCode) refreshHistory(); }, [unlocked, inviteCode]);
   useEffect(() => {
     if (!zoom && !basketOpen) return undefined;
@@ -428,7 +434,7 @@ export default function App() {
   const reading = busy || menu?.status === "reading" || menu?.status === "waiting";
 
   if (!ready) return <main className="gate"><p>正在打开…</p></main>;
-  if (!unlocked) {
+  if (!unlocked && !embedded) {
     return (
       <main className="gate">
         <form className="invite" onSubmit={unlock}>
@@ -445,11 +451,13 @@ export default function App() {
 
   return (
     <main>
-      <header>
-        <p className="eyebrow">乌兹别克斯坦旅行</p>
-        <h1>菜单翻译</h1>
-        <p>拍下菜单，逐道看成中文。价格会按当天汇率换成人民币。</p>
-      </header>
+      {embedded ? null : (
+        <header>
+          <p className="eyebrow">乌兹别克斯坦旅行</p>
+          <h1>菜单翻译</h1>
+          <p>拍下菜单，逐道看成中文。价格会按当天汇率换成人民币。</p>
+        </header>
+      )}
 
       <section className="panel history">
         <div className="panel-head">

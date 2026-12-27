@@ -3,6 +3,8 @@ import logging
 import urllib.parse
 import urllib.request
 
+from .http import urlopen
+
 logger = logging.getLogger(__name__)
 
 
@@ -18,7 +20,7 @@ def reverse_place(lat, lng):
         "https://nominatim.openstreetmap.org/reverse?" + query,
         headers={"User-Agent": "menu-translator/1.0"},
     )
-    with urllib.request.urlopen(request, timeout=8) as response:
+    with urlopen(request, timeout=8) as response:
         data = json.load(response)
     address = data.get("address") or {}
     for key in ("amenity", "restaurant", "cafe", "shop", "tourism", "building", "road", "suburb", "city", "town", "village"):

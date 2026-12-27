@@ -12,7 +12,7 @@ const sans = Outfit({
 });
 
 export const metadata = {
-  title: "菜单翻译",
+  title: "乌兹旅行",
 };
 
 export default function RootLayout({ children }) {
